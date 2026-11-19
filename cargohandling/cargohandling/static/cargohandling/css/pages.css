@@ -13,11 +13,11 @@
     border: 20px solid transparent;
     -webkit-border-image: url('../certificate-border.svg') 20 round;
     border-image: url('../certificate-border.svg') 20 round;
-    background: linear-gradient(#fffdf3d9, #f5e9cecc), url('../certificate-paper.svg');
+    background: linear-gradient(var(--theme-background, #fffdf3d9), var(--theme-background, #f5e9cecc)), url('../certificate-paper.svg');
     box-shadow: 0 9px 24px #7c66352b;
 }
 .certificate h2 { font-variant: small-caps; letter-spacing: .12em; }
-.certificate p { font: 1.1rem/1.8 Georgia, 'Times New Roman', serif; }
+.certificate p { font: calc(1.1rem * var(--reader-scale, 1))/1.8 Georgia, 'Times New Roman', serif; }
 
 video { border-radius: 8px; background: #332c2f; }
 audio { accent-color: var(--green); }
@@ -30,7 +30,7 @@ iframe { min-height: 190px; border: 1px solid var(--line); border-radius: 8px; }
 
 .news-detail .article-body { columns: 2 28ch; column-gap: 2rem; column-rule: 1px solid var(--line); }
 .news-detail .article-body p { text-indent: 1.3em; text-align: justify; }
-.news-detail .article-body p:first-child::first-letter { font: 2rem Georgia, serif; color: var(--green); }
+.news-detail .article-body p:first-child::first-letter { font: calc(2rem * var(--reader-scale, 1)) Georgia, serif; color: var(--green); }
 
 /* Контакты — Flexbox, вакансии — плавающие блоки. */
 .contact-list { display: flex; flex-wrap: wrap; gap: 1rem; }

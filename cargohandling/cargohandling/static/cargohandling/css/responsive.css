@@ -6,7 +6,7 @@
     .hero-photo { height: 12rem; }
     .latest-news article { display: block; }
     .latest-news article img { width: 100%; margin-bottom: .6rem; }
-    .main-navigation { font-size: .88rem; }
+    .main-navigation { font-size: calc(.88rem * var(--reader-scale, 1)); }
 
     .vacancy-card, .vacancy-card:nth-child(2n) { float: none; width: 100%; margin: 0 0 1rem; }
     .news-card img { width: 120px; height: 90px; }

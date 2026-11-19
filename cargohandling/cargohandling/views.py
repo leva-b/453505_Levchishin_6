@@ -6,6 +6,7 @@ from io import BytesIO
 
 from django.http import JsonResponse
 from django.http import HttpResponse
+from django.http import HttpResponseForbidden
 from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
@@ -22,7 +23,7 @@ from .models import (
 from .forms import (
     ClientProfileForm, DriverProfileForm, JobApplicationDecisionForm,
     JobApplicationForm, OrderForm, OrderStatusForm, ReviewForm,
-    RegisterForm, LoginForm, UserProfileForm,
+    RegisterForm, LoginForm, UserProfileForm, BannerSettingsForm,
 )
 from .external_apis import get_usd_byn_rate, get_world_time
 from .models import Partner
@@ -93,12 +94,25 @@ def _orders_for_user(user):
 
 def index(request):
     """Главная: последняя опубликованная статья."""
+    company = CompanyInfo.objects.first()
+    banner_form = BannerSettingsForm(initial={'interval': company.banner_interval if company else 5})
+    if request.method == 'POST':
+        if not request.user.is_staff and not request.user.is_superuser:
+            return HttpResponseForbidden('Настройка доступна администратору.')
+        banner_form = BannerSettingsForm(request.POST)
+        if banner_form.is_valid():
+            if company is None:
+                company = CompanyInfo.objects.create(name='ГрузоПеревозки')
+            company.banner_interval = banner_form.cleaned_data['interval']
+            company.save(update_fields=['banner_interval'])
+            return redirect('index')
     last_article = Article.objects.filter(is_published=True).first()
     world_time = get_world_time()
     currency_rate = get_usd_byn_rate()
     return render(request, 'cargohandling/pages/index.html', {
         'last_article': last_article,
-        'company': CompanyInfo.objects.first(),
+        'company': company,
+        'banner_form': banner_form,
         'services': Service.objects.filter(is_active=True),
         'partners': Partner.objects.all(),
         'world_time': world_time,

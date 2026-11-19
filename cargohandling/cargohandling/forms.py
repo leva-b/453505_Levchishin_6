@@ -6,6 +6,10 @@ from django.core.exceptions import ValidationError
 from .models import Driver, JobApplication, Client, Order, Review, validate_adult, validate_phone
 
 
+class BannerSettingsForm(forms.Form):
+    interval = forms.IntegerField(label='Смена баннеров, секунд', min_value=2, max_value=60)
+
+
 class DemoPaymentForm(forms.Form):
     """Checks example fields only; does not create a payment or order."""
     full_name = forms.CharField(label='Имя получателя', min_length=2, max_length=100,

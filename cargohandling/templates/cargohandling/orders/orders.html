@@ -8,20 +8,18 @@
 <a href="{% url 'order_create' %}">Создать заказ</a>
 
 <form method="get">
-    <p>
-        <label>Поиск:
-            <input type="search" name="q" value="{{ q }}" placeholder="Маршрут">
-        </label>
-        <label>Статус:
-            <select name="status">
-                <option value="">Все</option>
-                {% for value, label in status_choices %}
-                    <option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ label }}</option>
-                {% endfor %}
-            </select>
-        </label>
-        <button type="submit">Показать</button>
-    </p>
+    <div class="form-fields">
+        <label for="filter-q">Поиск:</label>
+        <input id="filter-q" type="search" name="q" value="{{ q }}" placeholder="Маршрут">
+        <label for="filter-status">Статус:</label>
+        <select id="filter-status" name="status">
+            <option value="">Все</option>
+            {% for value, label in status_choices %}
+            <option value="{{ value }}" {% if status_filter == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <button type="submit">Показать</button>
 </form>
 
 <table>

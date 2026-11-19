@@ -18,7 +18,7 @@
 
 <section aria-labelledby="catalog-title">
     <h2 id="catalog-title">Каталог услуг</h2>
-    <ul class="service-grid">{% for service in services %}<li><a href="{% url 'service_detail' service.pk %}" target="_self">{{ service.name }}</a> — {{ service.price }} руб.</li>{% empty %}<li>Каталог скоро появится.</li>{% endfor %}</ul>
+    <ul class="service-grid">{% for service in services %}<li><a href="{% url 'service_detail' service.pk %}" target="_self">{{ service.name }}</a> <span class="service-price">{{ service.price }} руб.</span></li>{% empty %}<li>Каталог скоро появится.</li>{% endfor %}</ul>
 </section>
 
 {% if last_article %}
@@ -65,16 +65,30 @@
 </section>
 
 
-<section class="banner-section" aria-labelledby="banners-title">
+<section class="banner-section" aria-labelledby="banners-title" data-banner-interval="{{ company.banner_interval|default:5 }}">
     <h2 id="banners-title">Доставка для ваших задач</h2>
+    {% if user.is_staff or user.is_superuser %}
+    <form method="post">
+        {% csrf_token %}
+        {% include "cargohandling/form_fields.html" with form=banner_form %}
+        <button type="submit">Сохранить интервал</button>
+    </form>
+    {% endif %}
     <figure class="banner">
+        <a href="{% url 'services' %}">
         <picture><source media="(max-width: 600px)" srcset="{% static 'cargohandling/photos/city-small.jpg' %}"><img src="{% static 'cargohandling/photos/city.jpg' %}" alt="Фургон доставки на городской улице">
 </picture>
+        </a>
         <figcaption>Городская доставка — от склада до двери.</figcaption>
     </figure>
-    <figure class="banner"><img src="{% static 'cargohandling/photos/road.jpg' %}" width="600" alt="Грузовые автомобили на шоссе" loading="lazy">
+    <figure class="banner"><a href="{% url 'vehicles' %}"><img src="{% static 'cargohandling/photos/road.jpg' %}" width="600" alt="Грузовые автомобили на шоссе" loading="lazy"></a>
 <figcaption>Соединяем города Беларуси.</figcaption>
 </figure>
+    <p class="banner-controls" hidden>
+        <button type="button" id="banner-prev" aria-label="Предыдущий баннер">←</button>
+        <span id="banner-position"></span>
+        <button type="button" id="banner-next" aria-label="Следующий баннер">→</button>
+    </p>
 </section>
 <section class="partners" aria-labelledby="partners-title">
     <h2 id="partners-title">Компании-партнёры</h2>

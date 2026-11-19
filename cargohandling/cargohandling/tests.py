@@ -16,6 +16,22 @@ from .models import (
 )
 
 
+class InteractiveTests(TestCase):
+    @patch('cargohandling.views.get_world_time', return_value={})
+    @patch('cargohandling.views.get_usd_byn_rate', return_value={})
+    def test_banner_interval_permissions_and_validation(self, *_):
+        company = CompanyInfo.objects.create(name='Компания', banner_interval=5)
+        self.assertEqual(self.client.post(reverse('index'), {'interval': 10}).status_code, 403)
+        staff = User.objects.create_user('staff', is_staff=True)
+        self.client.force_login(staff)
+        self.client.post(reverse('index'), {'interval': 1})
+        company.refresh_from_db()
+        self.assertEqual(company.banner_interval, 5)
+        self.assertEqual(self.client.post(reverse('index'), {'interval': 10}).status_code, 302)
+        company.refresh_from_db()
+        self.assertEqual(company.banner_interval, 10)
+
+
 class ValidationTests(TestCase):
     def test_phone_validation_accepts_required_format(self):
         validate_phone('+375 (29) 123-45-67')
@@ -119,7 +135,7 @@ class OrderAccessTests(TestCase):
 
 
 class StatisticsTests(TestCase):
-    def test_statistics_page_uses_html_chart_without_javascript(self):
+    def test_statistics_page_uses_server_rendered_chart(self):
         admin = User.objects.create_superuser('admin', password='StrongPass123!')
         client_user = User.objects.create_user('client', password='StrongPass123!')
         client = Client.objects.create(
@@ -145,7 +161,8 @@ class StatisticsTests(TestCase):
         response = web.get(reverse('statistics'))
 
         self.assertContains(response, 'Диаграмма')
-        self.assertNotContains(response, '<script')
+        self.assertContains(response, 'site.js')
+        self.assertNotContains(response, '<canvas')
         # PNG chart endpoint exists for superuser
         chart = web.get(reverse('statistics_status_chart'))
         self.assertEqual(chart.status_code, 200)

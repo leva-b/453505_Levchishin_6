@@ -11,20 +11,7 @@
         <h2>Оставить отзыв</h2>
         <form class="review-form" method="post">
             {% csrf_token %}
-            {% for field in form %}
-                <div>
-                    <label for="{{ field.id_for_label }}">{{ field.label }}</label><br>
-                    {{ field }}
-                    {% if field.errors %}
-                        {% for error in field.errors %}
-                            <span>{{ error }}</span>
-                        {% endfor %}
-                    {% endif %}
-                </div>
-            {% endfor %}
-            {% if form.non_field_errors %}
-                <div>{{ form.non_field_errors }}</div>
-            {% endif %}
+            {% include "cargohandling/form_fields.html" %}
             <button type="submit">Отправить</button>
         </form>
     </section>
