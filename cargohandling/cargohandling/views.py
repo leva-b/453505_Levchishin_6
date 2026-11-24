@@ -7,6 +7,7 @@ from io import BytesIO
 from django.http import JsonResponse
 from django.http import HttpResponse
 from django.http import HttpResponseForbidden
+from django.views.decorators.http import require_POST
 from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
@@ -27,6 +28,7 @@ from .forms import (
 )
 from .external_apis import get_usd_byn_rate, get_world_time
 from .models import Partner
+from .cart_pricing import cart_summary
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -291,11 +293,23 @@ def cart(request):
             remove_id = None
         request.session['cart_service_ids'] = [pk for pk in cart_ids if pk != remove_id]
         return redirect('cart')
-    available = Service.objects.filter(pk__in=cart_ids, is_active=True)
-    by_id = {service.pk: service for service in available}
-    services = [by_id[pk] for pk in cart_ids if pk in by_id]
-    return render(request, 'cargohandling/pages/cart.html', {
-        'services': services, 'total': sum((service.price for service in services), Decimal('0.00')),
+    return render(request, 'cargohandling/pages/cart.html', cart_summary(request.session))
+
+
+@require_POST
+def apply_promo(request):
+    code = request.POST.get('code', '').strip()
+    request.session['cart_promo'] = code
+    summary = cart_summary(request.session)
+    if code and not summary['promo']:
+        request.session.pop('cart_promo', None)
+        message = 'Промокод не найден или срок его действия ещё не начался либо уже закончился.'
+    else:
+        message = 'Промокод применён.' if code else 'Промокод снят.'
+    return JsonResponse({
+        'valid': not code or summary['promo'] is not None,
+        'message': message, 'subtotal': str(summary['subtotal']),
+        'discount': str(summary['discount']), 'total': str(summary['total']),
     })
 
 
@@ -304,7 +318,7 @@ def payment(request):
     form = DemoPaymentForm(request.POST or None)
     checked = request.method == 'POST' and form.is_valid()
     return render(request, 'cargohandling/pages/payment.html', {
-        'form': form, 'checked': checked,
+        'form': form, 'checked': checked, **cart_summary(request.session),
     })
 
 

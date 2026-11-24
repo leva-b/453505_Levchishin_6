@@ -107,3 +107,33 @@ updateCountdown();
 const countdownTimer = setInterval(() => {
     if (updateCountdown() === 0) clearInterval(countdownTimer);
 }, 1000);
+
+const promoForm = document.querySelector("#promo-form");
+if (promoForm) {
+    let pending = false;
+    promoForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (pending) return;
+        pending = true;
+        const controls = [...promoForm.querySelectorAll("button")];
+        const result = document.querySelector("#promo-result");
+        controls.forEach(button => { button.disabled = true; });
+        try {
+            const response = await fetch(promoForm.action, { method: "POST", body: new FormData(promoForm) });
+            if (!response.ok) throw new Error("Не удалось проверить промокод.");
+            const data = await response.json();
+            document.querySelector("#cart-discount").textContent = data.discount;
+            document.querySelector("#cart-total").textContent = data.total;
+            result.textContent = data.message;
+        } catch {
+            result.textContent = "Ошибка связи. Повторите проверку промокода.";
+        } finally {
+            pending = false;
+            controls.forEach(button => { button.disabled = false; });
+        }
+    });
+    document.querySelector("#promo-clear").addEventListener("click", () => {
+        promoForm.elements.code.value = "";
+        promoForm.requestSubmit();
+    });
+}

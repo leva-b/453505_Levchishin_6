@@ -17,6 +17,42 @@ from .models import (
 
 
 class InteractiveTests(TestCase):
+    def setUp(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        self.service = Service.objects.create(name='Доставка', price='123.45')
+        today = timezone.localdate()
+        self.promo = Promo.objects.create(code='CARGO', discount_percent=10,
+            valid_from=today, valid_to=today + timedelta(days=1))
+        session = self.client.session
+        session['cart_service_ids'] = [self.service.pk]
+        session.save()
+
+    def test_discount_is_recalculated_and_survives_page_change(self):
+        response = self.client.post(reverse('apply_promo'), {'code': ' cargo ', 'total': '0'})
+        self.assertEqual(response.json()['total'], '111.10')
+        self.assertEqual(self.client.get(reverse('payment')).context['total'], Decimal('111.10'))
+        self.service.price = Decimal('200.00')
+        self.service.save()
+        self.assertEqual(self.client.get(reverse('cart')).context['total'], Decimal('180.00'))
+        self.promo.is_active = False
+        self.promo.save()
+        self.assertEqual(self.client.get(reverse('payment')).context['total'], Decimal('200.00'))
+
+    def test_invalid_future_and_removed_promos(self):
+        from datetime import timedelta
+        self.client.post(reverse('apply_promo'), {'code': 'CARGO'})
+        response = self.client.post(reverse('apply_promo'), {'code': 'INVALID'})
+        self.assertFalse(response.json()['valid'])
+        self.assertEqual(response.json()['total'], '123.45')
+        self.promo.valid_from += timedelta(days=1)
+        self.promo.save()
+        self.assertFalse(self.client.post(reverse('apply_promo'), {'code': 'CARGO'}).json()['valid'])
+        self.assertEqual(self.client.post(reverse('apply_promo'), {'code': ''}).json()['discount'], '0.00')
+        self.assertEqual(self.client.get(reverse('apply_promo')).status_code, 405)
+        secured_client = WebClient(enforce_csrf_checks=True)
+        self.assertEqual(secured_client.post(reverse('apply_promo'), {'code': 'CARGO'}).status_code, 403)
+
     @patch('cargohandling.views.get_world_time', return_value={})
     @patch('cargohandling.views.get_usd_byn_rate', return_value={})
     def test_banner_interval_permissions_and_validation(self, *_):

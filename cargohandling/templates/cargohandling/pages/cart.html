@@ -24,8 +24,24 @@
         <tr><td colspan="4">Корзина пуста.</td></tr>
     {% endfor %}
     </tbody>
-    <tfoot><tr><th scope="row">Итого</th><td>{{ total }}</td><td colspan="2">BYN</td></tr></tfoot>
+    <tfoot>
+        <tr><th scope="row">Без скидки</th><td>{{ subtotal }}</td><td colspan="2">BYN</td></tr>
+        <tr><th scope="row">Скидка</th><td id="cart-discount">{{ discount }}</td><td colspan="2">BYN</td></tr>
+        <tr><th scope="row">Итого</th><td id="cart-total">{{ total }}</td><td colspan="2">BYN</td></tr>
+    </tfoot>
 </table>
+{% if services %}
+<form id="promo-form" action="{% url 'apply_promo' %}" method="post">
+    {% csrf_token %}
+    <div class="form-fields">
+        <label for="promo-code">Промокод</label>
+        <input id="promo-code" name="code" maxlength="50" value="{{ promo.code|default:'' }}">
+    </div>
+    <button type="submit">Применить</button>
+    <button type="button" id="promo-clear">Снять скидку</button>
+    <p id="promo-result" role="status"></p>
+</form>
+{% endif %}
 {% if services %}<p><a href="{% url 'payment' %}">💳 Оплатить</a></p>{% endif %}
 <p><a href="{% url 'services' %}" target="_self">Вернуться к услугам</a></p>
 {% endblock %}
