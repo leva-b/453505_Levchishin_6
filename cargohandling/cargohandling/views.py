@@ -325,6 +325,10 @@ def payment(request):
 def client_guide(request):
     return render(request, 'cargohandling/pages/client_guide.html')
 
+
+def javascript_lab(request):
+    return render(request, 'cargohandling/pages/javascript_lab.html')
+
 def orders(request):
     if not request.user.is_authenticated:
         return redirect('login')

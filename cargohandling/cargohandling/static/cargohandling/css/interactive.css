@@ -38,6 +38,15 @@ fieldset { min-width: 0; }
 #appearance-controls input[type="range"] { padding: 0; }
 #appearance-controls span { font-variant-numeric: tabular-nums; }
 
+.matrix-wrap { overflow-x: auto; }
+.matrix-table { width: auto; margin-left: 0; }
+.matrix-table td { padding: 0; }
+.matrix-table button { width: 3rem; min-width: 3rem; height: 3rem; padding: 0; white-space: nowrap; border: 0; border-radius: 0; background: transparent; color: var(--ink); }
+.matrix-table button.selected-even { background: #b3dfac; color: #173317; }
+.matrix-table button.selected-odd { background: #e6b8d1; color: #48213b; }
+.lab-actions { display: flex; gap: .6rem; flex-wrap: wrap; margin: 1rem 0; }
+.lab-output { white-space: pre-wrap; padding: 1rem; background: var(--pale); }
+
 @media (max-width: 720px) {
     main > .hero { grid-template-columns: 1fr; }
 }

@@ -54,6 +54,7 @@
             <a href="{% url 'glossary' %}">Словарь</a>
             <a href="{% url 'contacts' %}">Контакты</a>
             <a href="{% url 'vacancies' %}">Вакансии</a>
+            <a href="{% url 'javascript_lab' %}">Практикум JavaScript</a>
             {% if user.is_authenticated %}
                 <a href="{% url 'orders_api' %}">API заказов</a>
             {% endif %}
