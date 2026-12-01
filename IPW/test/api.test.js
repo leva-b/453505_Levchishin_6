@@ -6,7 +6,7 @@ import {seed} from '../server/seed.js';
 import {createApi} from '../server/api.js';
 import {age} from '../shared/domain.js';
 let db,handler,admin,driver;
-const env={APP_URL:'http://localhost:3000',GOOGLE_CLIENT_ID:'test',GOOGLE_CLIENT_SECRET:'fixture',FACEBOOK_CLIENT_ID:'test',FACEBOOK_CLIENT_SECRET:'fixture'};
+const env={APP_URL:'http://localhost:3001',GOOGLE_CLIENT_ID:'test',GOOGLE_CLIENT_SECRET:'fixture',FACEBOOK_CLIENT_ID:'test',FACEBOOK_CLIENT_SECRET:'fixture'};
 const fakeFetch=async url=>{
   if(url.includes('open-meteo'))return Response.json({current:{temperature_2m:1.8,wind_speed_10m:5,time:'2026-12-11T12:00'}});
   if(url.includes('nbrb'))return Response.json({Cur_OfficialRate:3.1,Cur_Scale:1,Date:'2026-12-11'});

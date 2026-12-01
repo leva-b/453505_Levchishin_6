@@ -67,15 +67,29 @@ async function remove(db,user,name,id){
   await db.remove(name,id);return {deleted:true};
 }
 export function createApi(store,env,fetcher=fetch){
-  const base=new URL(env.APP_URL||'http://localhost:3000').origin,prod=env.NODE_ENV==='production';
+  const base=new URL(env.APP_URL||'http://localhost:3001').origin,prod=env.NODE_ENV==='production';
   check(!prod || (base.startsWith('https://') && env.SESSION_SECRET?.length>=32),500,'Задайте HTTPS APP_URL и SESSION_SECRET от 32 символов');
+  const localOrigins = new Set();
+  const site = new URL(base);
+  if (!prod && site.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(site.hostname)) {
+    for (const hostname of ['localhost', '127.0.0.1']) {
+      site.hostname = hostname;
+      localOrigins.add(site.origin);
+    }
+  }
   const tokens=tokenTools(env.SESSION_SECRET||randomBytes(32),base.startsWith('https://'));
   const config=oauthConfig(env),external=roadData(fetcher), attempts=new Map();
   return async(req,res)=>{
     try{
       const url=new URL(req.url,base), path=url.pathname.slice(5).split('/'), [section,name,id,extra]=path, method=req.method;
       check(!extra && path.length<=3 && url.pathname.startsWith('/api/'),404,'Адрес не найден');
-      if(method!=='GET')check(!req.headers.origin||req.headers.origin===base,403,'Недопустимый источник запроса');
+      if (method !== 'GET' && req.headers.origin) {
+        const { origin, host } = req.headers;
+        const allowed = localOrigins.size && host
+          ? localOrigins.has(origin) && origin === 'http://' + host
+          : origin === base;
+        check(allowed, 403, 'Недопустимый источник запроса');
+      }
       const uid=tokens.read(req,'sid');
       const user=uid?await store.read(db=>db.get('accounts',uid)):null;
       if(section==='auth'){

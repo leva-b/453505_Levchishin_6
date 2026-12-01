@@ -1,11 +1,11 @@
 export function serverConfig(env) {
   const production = env.NODE_ENV === 'production' || env.RENDER === 'true';
-  const port = Number(env.PORT || 3000);
+  const port = Number(env.PORT || 3001);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw Error('PORT должен быть целым числом от 1 до 65535');
   }
 
-  const address = env.APP_URL || env.RENDER_EXTERNAL_URL || 'http://localhost:' + port;
+  const address = env.APP_URL || env.RENDER_EXTERNAL_URL || 'http://127.0.0.1:' + port;
   const url = new URL(address);
   if (!['http:', 'https:'].includes(url.protocol) || url.pathname !== '/' ||
       url.username || url.password || url.search || url.hash) {
