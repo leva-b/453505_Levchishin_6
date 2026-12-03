@@ -15,43 +15,158 @@ function formValue(row,key,field){
   if(field.type!=='datetime')return v;
   const d=new Date(v);return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
 }
-function Editor({name,row,refs,onSaved,cancel}){
-  const {fields}=models[name];
-  const [values,set]=useState(()=>Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,formValue(row,k,f)])));
-  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
-  async function submit(e){
-    e.preventDefault();setError('');setBusy(true);
-    try{const data={};for(const [k,f] of Object.entries(fields)){try{data[k]=normalize(f,values[k]);}catch(e){throw Error(f.label+' — '+e.message);}}
-      await api('data/'+name+(row?'/'+row.id:''),row?'PUT':'POST',data);onSaved();
-    }catch(e){setError(e.message);}finally{setBusy(false);}
+function RecordDialog({ name, action, refs, onSaved, onCancel }) {
+  const dialog = React.useRef(null);
+  const { row, mode } = action;
+  const { fields } = models[name];
+  const removing = mode === 'delete';
+  const [values, setValues] = useState(() => Object.fromEntries(
+    Object.entries(fields).map(([key, field]) => [key, formValue(row, key, field)])
+  ));
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  React.useLayoutEffect(() => {
+    const element = dialog.current;
+    const trigger = document.activeElement;
+    element.showModal();
+    return () => {
+      element.close();
+      trigger?.focus({ preventScroll: true });
+    };
+  }, []);
+
+  async function submit(event) {
+    event.preventDefault();
+    if (busy) return;
+    setError('');
+    setBusy(true);
+    try {
+      const path = 'data/' + name + (row ? '/' + row.id : '');
+      if (removing) {
+        await api(path, 'DELETE');
+      } else {
+        const data = {};
+        for (const [key, field] of Object.entries(fields)) {
+          try {
+            data[key] = normalize(field, values[key]);
+          } catch (validationError) {
+            throw Error(field.label + ' — ' + validationError.message);
+          }
+        }
+        await api(path, row ? 'PUT' : 'POST', data);
+      }
+      onSaved();
+    } catch (error) {
+      setError(error.message);
+      setBusy(false);
+    }
   }
-  return <form className="panel editor" onSubmit={submit}><h3>{row?'Редактирование':'Новая запись'}</h3><div className="field-grid">{Object.entries(fields).map(([key,f])=><Field key={key} field={f} value={values[key]} options={refs[f.collection]??[]} onChange={v=>set({...values,[key]:v})}/>)}</div>{error&&<Notice error={error}/>}<div className="actions"><button disabled={busy} className="primary">Сохранить</button><button type="button" onClick={cancel}>Отмена</button></div></form>;
+
+  return (
+    <dialog ref={dialog} className="record-dialog" aria-labelledby="record-title"
+      onCancel={event => {
+        event.preventDefault();
+        if (!busy) onCancel();
+      }}>
+      <form onSubmit={submit}>
+        <h2 id="record-title">{removing ? 'Удалить запись?' : row ? 'Редактирование' : 'Новая запись'}</h2>
+        {removing ? <p>{row.name}</p> : (
+          <div className="field-grid">
+            {Object.entries(fields).map(([key, field]) => (
+              <Field key={key} field={field} value={values[key]} options={refs[field.collection]}
+                onChange={value => setValues(current => ({...current, [key]: value}))}/>
+            ))}
+          </div>
+        )}
+        {error && <Notice error={error}/>}
+        <div className="actions">
+          <button type="button" disabled={busy} onClick={onCancel}>Отмена</button>
+          <button type="submit" className={removing ? 'danger' : 'primary'} disabled={busy}>
+            {removing ? 'Да, удалить' : 'Сохранить'}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
 }
-function Records({name,knownRefs,version,bump}){
-  const [editor,setEditor]=useState(undefined),[q,setQ]=useState(''),[dir,setDir]=useState('asc'),[error,setError]=useState(''),[pending,setPending]=useState(null),[refs,setRefs]=useState(knownRefs??{}),[refError,setRefError]=useState('');
-  const {data,error:loadError}=useData('data/'+name+'?'+new URLSearchParams({q,dir}),version);
-  useEffect(()=>{
-    if(knownRefs){setRefs(knownRefs);return;}
-    let active=true;setRefError('');
-    const tables=[...new Set(Object.values(models[name].fields).filter(f=>f.type==='ref').map(f=>f.collection))];
-    Promise.all(tables.map(async t=>[t,await api('data/'+t)])).then(results=>{if(active)setRefs(Object.fromEntries(results));}).catch(e=>{if(active)setRefError(e.message);});
-    return()=>{active=false;};
-  },[name,version,knownRefs]);
-  async function del(id){
-    try{await api('data/'+name+'/'+id,'DELETE');setPending(null);setError('');bump();}catch(e){setError(e.message);}
+
+function Records({name, knownRefs, version, bump}) {
+  const [action, setAction] = useState(null);
+  const [q, setQ] = useState('');
+  const [dir, setDir] = useState('asc');
+  const [loadedRefs, setRefs] = useState({});
+  const [refError, setRefError] = useState('');
+  const refs = knownRefs ?? loadedRefs;
+  const {data, error} = useData('data/' + name + '?' + new URLSearchParams({q, dir}), version);
+  const {fields, label} = models[name];
+
+  useEffect(() => {
+    if (knownRefs) return;
+    const tables = Object.values(fields).filter(f => f.type === 'ref').map(f => f.collection);
+    if (!tables.length) return;
+    const request = new AbortController();
+    setRefError('');
+    Promise.all(tables.map(async table => [
+      table, await api('data/' + table, 'GET', undefined, request.signal)
+    ])).then(results => {
+      if (!request.signal.aborted) setRefs(Object.fromEntries(results));
+    }).catch(error => {
+      if (!request.signal.aborted) setRefError(error.message);
+    });
+    return () => request.abort();
+  }, [fields, version, knownRefs]);
+
+  function show(key, field, row) {
+    if (field.type === 'ref') return refs[field.collection]?.find(item => item.id === row[key])?.name ?? '…';
+    if (field.type === 'datetime') return new Date(row[key]).toLocaleString('ru-RU');
+    return row[key] ?? '—';
   }
-  const done=()=>{setEditor(undefined);setError('');bump();};
-  function show(k,f,r){
-    if(f.type==='ref')return refs[f.collection]?.find(item=>item.id===r[k])?.name??'…';
-    if(f.type==='datetime')return new Date(r[k]).toLocaleString('ru-RU');
-    return r[k]??'—';
-  }
-  return <section><div className="section-heading"><h2>{models[name].label}</h2><button className="primary" onClick={()=>{setError('');setEditor(null);}}>Добавить запись</button></div>
-  {editor!==undefined&&<Editor key={editor?.id??'new'} name={name} row={editor} refs={refs} onSaved={done} cancel={()=>setEditor(undefined)}/>}
-  <div className="filters compact"><SearchBox value={q} onChange={setQ} hint="Найти запись"/><label>Порядок<select value={dir} onChange={e=>setDir(e.target.value)}><option value="asc">От А до Я</option><option value="desc">От Я до А</option></select></label></div>
-  {(error||refError)&&<Notice error={error||refError}/>}
-  {!data?<Notice error={loadError}/>:!data.length?<p>Нет записей.</p>:<div className="records">{data.map(r=><article className="panel" key={r.id}><h3>{r.name}</h3><dl>{Object.entries(models[name].fields).filter(([k])=>k!=='name').map(([k,f])=><div key={k}><dt>{f.label}</dt><dd>{show(k,f,r)}</dd></div>)}{name==='orders'&&<div><dt>Стоимость</dt><dd>{money(r.total)} BYN</dd></div>}{name==='drivers'&&<div><dt>Возраст, лет</dt><dd>{r.age??'—'}</dd></div>}</dl><Dates row={r}/><div className="actions">{pending===r.id?<><span>Удалить запись?</span><button onClick={()=>del(r.id)}>Да, удалить</button><button onClick={()=>setPending(null)}>Отмена</button></>:<><button onClick={()=>{setEditor(r);window.scrollTo({top:0,behavior:'smooth'});}}>Изменить</button><button onClick={()=>{setPending(r.id);setError('');}}>Удалить</button></>}</div></article>)}</div>}</section>;
+
+  return (
+    <section className="record-section">
+      <div className="section-heading">
+        <h2>{label}</h2>
+        <button className="primary" onClick={() => setAction({mode: 'create'})}>Добавить запись</button>
+      </div>
+      {action && <RecordDialog name={name} action={action} refs={refs}
+        onCancel={() => setAction(null)}
+        onSaved={() => { setAction(null); bump(); }}/>}
+      <div className="filters compact">
+        <SearchBox value={q} onChange={setQ} hint="Найти запись"/>
+        <label>Порядок
+          <select value={dir} onChange={event => setDir(event.target.value)}>
+            <option value="asc">От А до Я</option>
+            <option value="desc">От Я до А</option>
+          </select>
+        </label>
+      </div>
+      {refError && <Notice error={refError}/>}
+      {!data ? <Notice error={error}/> : !data.length ? <p>Нет записей.</p> : (
+        <div className="records">
+          {data.map(row => (
+            <article className="panel" key={row.id}>
+              <h3>{row.name}</h3>
+              <dl>
+                {Object.entries(fields).filter(([key]) => key !== 'name').map(([key, field]) => (
+                  <div key={key}><dt>{field.label}</dt><dd>{show(key, field, row)}</dd></div>
+                ))}
+                {name === 'orders' && <div><dt>Стоимость</dt><dd>{money(row.total)} BYN</dd></div>}
+                {name === 'drivers' && <div><dt>Возраст, лет</dt><dd>{row.age ?? '—'}</dd></div>}
+              </dl>
+              <Dates row={row}/>
+              <div className="actions">
+                <button onClick={() => setAction({mode: 'edit', row})}>Изменить</button>
+                <button onClick={() => setAction({mode: 'delete', row})}>Удалить</button>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
 }
+
 export function Admin(){
   const [name,set]=useState('orders'),[version,setVersion]=useState(0);
   return <><Title subtitle="Заказы и справочники транспортной компании">Диспетчерская</Title><div className="tabs">{Object.entries(models).map(([k,m])=><button key={k} aria-pressed={name===k} onClick={()=>set(k)}>{m.label}</button>)}</div><Records key={name} name={name} version={version} bump={()=>setVersion(v=>v+1)}/></>;

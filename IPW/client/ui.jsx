@@ -1,13 +1,37 @@
 import React,{useEffect,useState} from 'react';
 export const money=n=>new Intl.NumberFormat('ru-BY',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n);
-export async function api(path,method='GET',body){
-  const res=await fetch('/api/'+path,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+export async function api(path,method='GET',body,signal){
+  const res=await fetch('/api/'+path,{method,signal,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
   const data=await res.json(); if(!res.ok)throw Error(data.error||'Ошибка запроса'); return data;
 }
-export function useData(path,version=0){
-  const [state,set]=useState({key:null,data:null,error:''}),key=path+'|'+version;
-  useEffect(()=>{let alive=true;if(path)api(path).then(data=>{if(alive)set({key,data,error:''});}).catch(e=>{if(alive)set({key,data:null,error:e.message});});return()=>{alive=false;};},[path,version,key]);
-  return state.key===key?state:{data:null,error:''};
+export function useData(path, version = 0) {
+  const resource = path.split('?')[0];
+  const previous = React.useRef(path);
+  const [state, setState] = useState({resource, data: null, error: ''});
+
+  useEffect(() => {
+    const request = new AbortController();
+    const filterChanged = path.includes('?') && previous.current !== path;
+    previous.current = path;
+
+    async function load() {
+      try {
+        const data = await api(path, 'GET', undefined, request.signal);
+        if (!request.signal.aborted) setState({resource, data, error: ''});
+      } catch (error) {
+        if (!request.signal.aborted) setState({resource, data: null, error: error.message});
+      }
+    }
+
+    const timer = setTimeout(load, filterChanged ? 250 : 0);
+    return () => {
+      clearTimeout(timer);
+      request.abort();
+    };
+  }, [path, resource, version]);
+
+  // Keep the previous results while filtering, but never show another resource's data.
+  return state.resource === resource ? state : {data: null, error: ''};
 }
 export function Notice({error}){return <p role={error?'alert':'status'} className={error?'error':'muted'}>{error||'Загрузка…'}</p>;}
 export const Title=({children,subtitle=''})=><header className="title"><h1>{children}</h1>{subtitle&&<p>{subtitle}</p>}</header>;
