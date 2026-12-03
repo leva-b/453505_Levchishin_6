@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { models } from '../shared/domain.js';
 
-const collections = [...Object.keys(models), 'accounts', 'settings'];
+const collections = [...Object.keys(models), 'accounts', 'settings', 'photos'];
 export async function connectStore(uri, file = 'data/tract.sqlite') {
   if (uri) return openMongo(uri);
   const { DatabaseSync } = await import('node:sqlite');
@@ -40,6 +40,8 @@ async function openMongo(uri){
       definition[key]={type, required:!f.optional, ...(f.options && {enum:f.options}),
         ...(type===Number && {min:f.min,max:f.max}), ...(type===String && {maxlength:f.max??100})};
     }
+    if(['drivers','clients','vehicles','accounts'].includes(name)) definition.photoId=String;
+    if(name==='photos') Object.assign(definition,{kind:String,owner:String,content:String});
     if(name==='orders') Object.assign(definition,{rate:Number,total:Number});
     if(name==='notes') definition.driverId=String;
     if(name==='accounts') Object.assign(definition,{name:String,role:{type:String,enum:['driver','admin']},password:String,driverId:String});

@@ -7,7 +7,8 @@ if errorlevel 1 (
     echo Install Node.js 24 with npm, then reopen PowerShell and run start-local.cmd.
     exit /b 1
 )
-if not exist "node_modules\express\package.json" (
+node -e "for (const mod of Object.keys(require('./package.json').dependencies)) require.resolve(mod)" 2>nul
+if errorlevel 1 (
     call npm.cmd ci
     if errorlevel 1 exit /b 1
 )

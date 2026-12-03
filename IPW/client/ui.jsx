@@ -1,4 +1,5 @@
 import React,{useEffect,useState} from 'react';
+import {Stamp} from './time.jsx';
 export const money=n=>new Intl.NumberFormat('ru-BY',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n);
 export async function api(path,method='GET',body,signal){
   const res=await fetch('/api/'+path,{method,signal,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
@@ -35,15 +36,6 @@ export function useData(path, version = 0) {
 }
 export function Notice({error}){return <p role={error?'alert':'status'} className={error?'error':'muted'}>{error||'Загрузка…'}</p>;}
 export const Title=({children,subtitle=''})=><header className="title"><h1>{children}</h1>{subtitle&&<p>{subtitle}</p>}</header>;
-export function Stamp({value,label='Дата'}){
-  const date=new Date(value);
-  return <div className="stamp"><strong>{label}</strong> <time dateTime={date.toISOString()}>{date.toLocaleString('ru-RU')} · {date.toLocaleString('ru-RU',{timeZone:'UTC'})} UTC</time></div>;
-}
-export function Clock(){
-  const [now,set]=useState(()=>new Date());
-  useEffect(()=>{const timer=setInterval(()=>set(new Date()),30000);return()=>clearInterval(timer);},[]);
-  return <div><span>{Intl.DateTimeFormat().resolvedOptions().timeZone}</span><Stamp label="Сейчас" value={now}/></div>;
-}
 export function Dates({row}){return <details className="dates"><summary>Даты записи</summary><Stamp value={row.createdAt} label="Создано"/><Stamp value={row.updatedAt} label="Изменено"/></details>;}
 export class SearchBox extends React.Component {
   state={focus:false};

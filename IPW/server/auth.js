@@ -42,4 +42,3 @@ export async function createDriver(db,id,name,password=null){
   await db.put('accounts',account);
   return account;
 }
-export function publicAccount(a){return a?{name:a.name,role:a.role,driverId:a.driverId??null}:null;}

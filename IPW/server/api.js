@@ -1,14 +1,15 @@
 import { randomUUID,randomBytes } from 'node:crypto';
 import { age,models,normalize } from '../shared/domain.js';
-import { check,createDriver,hash,publicAccount,tokenTools,verify } from './auth.js';
+import { check,createDriver,hash,tokenTools,verify } from './auth.js';
+import {attachPhoto,photoTables,preparePhoto,profile,servePhoto,setProfilePhoto,uploadLimit} from './photos.js';
 import { oauth,oauthConfig } from './oauth.js';
 import { roadData } from './external.js';
 const publicSets=['services','vehicles','drivers'];
 const fail404=()=>check(false,404,'Запись не найдена');
-async function input(req){
+async function input(req,limit=24000){
   check(req.headers['content-type']?.split(';')[0]==='application/json',415,'Ожидается JSON');
   let size=0; const chunks=[];
-  for await(const part of req){ size+=part.length;check(size<=24000,413,'Слишком большой запрос');chunks.push(part); }
+  for await(const part of req){ size+=part.length;check(size<=limit,413,'Слишком большой запрос');chunks.push(part); }
   let body;try{body=JSON.parse(Buffer.concat(chunks).toString());}catch{check(false,400,'Некорректный JSON');}
   check(body && typeof body==='object' && !Array.isArray(body),400,'Ожидается объект');
   return body;
@@ -31,7 +32,7 @@ async function schedule(db,user){
   }
   return expanded.sort((a,b)=>a.departure.localeCompare(b.departure));
 }
-async function save(db,user,name,id,body){
+async function save(db,user,name,id,body,photo){
   const old=id?await db.get(name,id):null;
   if(id && !old)fail404();
   if(name==='notes' && old && old.driverId!==user.driverId && user.role!=='admin')fail404();
@@ -54,6 +55,7 @@ async function save(db,user,name,id,body){
   }
   const now=new Date().toISOString();
   const row={...data,id:id||randomUUID(),createdAt:old?.createdAt||now,updatedAt:now};
+  if(photoTables.includes(name))await attachPhoto(db,name,row,old,photo);
   await db.put(name,row);return row;
 }
 async function remove(db,user,name,id){
@@ -64,6 +66,7 @@ async function remove(db,user,name,id){
     if(refs.length)check(!(await db.all(table)).some(r=>refs.some(([k])=>r[k]===id)),409,'Запись используется в разделе «'+model.label+'»');
   }
   if(name==='drivers')check(!(await db.all('accounts')).some(a=>a.driverId===id),409,'Водитель связан с учётной записью');
+  if(old.photoId)await db.remove('photos',old.photoId);
   await db.remove(name,id);return {deleted:true};
 }
 export function createApi(store,env,fetcher=fetch){
@@ -92,8 +95,14 @@ export function createApi(store,env,fetcher=fetch){
       }
       const uid=tokens.read(req,'sid');
       const user=uid?await store.read(db=>db.get('accounts',uid)):null;
+      if(section==='photos' && method==='GET' && name && !id)return await servePhoto(store,user,name,res);
+      if(section==='auth' && name==='photo' && method==='PUT' && !id){
+        check(user,401,'Требуется вход');
+        const {photo}=await input(req,uploadLimit);
+        return json(res,{user:await setProfilePhoto(store,user,photo)});
+      }
       if(section==='auth'){
-        if(method==='GET' && name==='me')return json(res,{user:publicAccount(user),providers:Object.fromEntries(Object.entries(config).map(([k,p])=>[k,!!(p.id&&p.secret)]))});
+        if(method==='GET' && name==='me')return json(res,{user:await profile(store,user),providers:Object.fromEntries(Object.entries(config).map(([k,p])=>[k,!!(p.id&&p.secret)]))});
         if(method==='GET' && Object.hasOwn(config,name) && (!id||id==='callback'))return await oauth({req,res,url,provider:name,callback:!!id,config,tokens,base,store,fetcher});
         if(method==='POST' && name==='logout'){res.setHeader('Set-Cookie',tokens.clear('sid'));return json(res,{user:null});}
         if(method==='POST' && ['login','register'].includes(name)){
@@ -115,7 +124,7 @@ export function createApi(store,env,fetcher=fetch){
             const password=await hash(body.password);
             a=await store.write(async db=>{check(!await db.get('accounts',aid),409,'Логин занят');return createDriver(db,aid,fullname,password);});
           }
-          attempts.delete(attemptKey);res.setHeader('Set-Cookie',tokens.create('sid',aid,8*3600));return json(res,{user:publicAccount(a)});
+          attempts.delete(attemptKey);res.setHeader('Set-Cookie',tokens.create('sid',aid,8*3600));return json(res,{user:await profile(store,a)});
         }
       }
       if(section==='external' && method==='GET')return json(res,await external(name));
@@ -141,7 +150,10 @@ export function createApi(store,env,fetcher=fetch){
         return json(res,rows);
       }
       if((method==='POST'&&!id)||(method==='PUT'&&id)){
-        const body=await input(req);return json(res,await store.write(db=>save(db,user,name,id,body)),id?200:201);
+        const pictures=photoTables.includes(name);
+        const body=await input(req,pictures?uploadLimit:24000);
+        const photo=pictures?await preparePhoto(body.photo,name):undefined;
+        return json(res,await store.write(db=>save(db,user,name,id,body,photo)),id?200:201);
       }
       if(method==='DELETE' && id)return json(res,await store.write(db=>remove(db,user,name,id)));
       check(false,405,'Метод недоступен');

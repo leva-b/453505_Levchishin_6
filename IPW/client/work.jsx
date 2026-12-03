@@ -1,6 +1,8 @@
 import React,{useEffect,useState} from 'react';
 import {models,normalize} from '../shared/domain.js';
-import {api,Dates,Field,Notice,SearchBox,Stamp,Title,money,useData} from './ui.jsx';
+import {Photo,PhotoInput,PhotoChoice,withPhoto} from './photos.jsx';
+import {asInput,asInstant,Stamp,useZone} from './time.jsx';
+import {api,Dates,Field,Notice,SearchBox,Title,money,useData} from './ui.jsx';
 
 export function Login({providers,onLogin}){
   const [signup,setSignup]=useState(false),[error,setError]=useState(location.hash.includes('error=oauth')?'Вход прерван. Попробуйте ещё раз.':''),[busy,setBusy]=useState(false);
@@ -10,18 +12,20 @@ export function Login({providers,onLogin}){
   }
   return <section className="login panel"><h1>{signup?'Регистрация водителя':'Вход в кабинет'}</h1><form onSubmit={submit}>{signup&&<label>Имя и фамилия<input required name="name" minLength="2" maxLength="100" autoComplete="name"/></label>}<label>Логин<input required name="login" autoComplete="username" pattern="[A-Za-z0-9._\-]{3,48}" title="От 3 до 48 латинских букв, цифр, точек, дефисов или подчёркиваний"/></label><label>Пароль<input required name="password" type="password" minLength="10" maxLength="128" autoComplete={signup?'new-password':'current-password'}/></label>{error&&<Notice error={error}/>}<button className="primary" disabled={busy}>{signup?'Создать аккаунт':'Войти'}</button></form><button className="link" onClick={()=>{setSignup(!signup);setError('');}}>{signup?'Уже есть аккаунт? Войти':'Зарегистрироваться как водитель'}</button><hr/>{['google','facebook'].map(p=><div key={p}>{providers[p]?<a className="secondary wide" href={'/api/auth/'+p}>Войти через {p==='google'?'Google':'Facebook'}</a>:<p className="muted">{p==='google'?'Google':'Facebook'} · вход пока не подключён</p>}</div>)}</section>;
 }
-function formValue(row,key,field){
+function formValue(row,key,field,zone){
   const v=row?.[key];if(!v)return v??'';
   if(field.type!=='datetime')return v;
-  const d=new Date(v);return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
+  return asInput(v,zone);
 }
 function RecordDialog({ name, action, refs, onSaved, onCancel }) {
   const dialog = React.useRef(null);
+  const zone = useZone();
+  const [photo, setPhoto] = useState();
   const { row, mode } = action;
   const { fields } = models[name];
   const removing = mode === 'delete';
   const [values, setValues] = useState(() => Object.fromEntries(
-    Object.entries(fields).map(([key, field]) => [key, formValue(row, key, field)])
+    Object.entries(fields).map(([key, field]) => [key, formValue(row, key, field, zone)])
   ));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -46,10 +50,13 @@ function RecordDialog({ name, action, refs, onSaved, onCancel }) {
       if (removing) {
         await api(path, 'DELETE');
       } else {
-        const data = {};
+        const data = {photo};
         for (const [key, field] of Object.entries(fields)) {
           try {
-            data[key] = normalize(field, values[key]);
+            const value = values[key];
+            const unchanged = row && field.type === 'datetime' && value === asInput(row[key], zone);
+            data[key] = normalize(field, field.type !== 'datetime' ? value :
+              unchanged ? row[key] : asInstant(value, zone));
           } catch (validationError) {
             throw Error(field.label + ' — ' + validationError.message);
           }
@@ -73,10 +80,13 @@ function RecordDialog({ name, action, refs, onSaved, onCancel }) {
         <h2 id="record-title">{removing ? 'Удалить запись?' : row ? 'Редактирование' : 'Новая запись'}</h2>
         {removing ? <p>{row.name}</p> : (
           <div className="field-grid">
-            {Object.entries(fields).map(([key, field]) => (
-              <Field key={key} field={field} value={values[key]} options={refs[field.collection]}
-                onChange={value => setValues(current => ({...current, [key]: value}))}/>
-            ))}
+            {withPhoto(name) && <PhotoInput kind={name} row={row || values} value={photo} onChange={setPhoto} disabled={busy}/>}
+            {Object.entries(fields).map(([key, field]) => {
+              const Input = withPhoto(field.collection) ? PhotoChoice : Field;
+              return <Input key={key} field={field.type==='datetime' ? {...field,label:field.label+' · '+zone} : field}
+                value={values[key]} options={refs[field.collection]}
+                onChange={value => setValues(current => ({...current, [key]: value}))}/>;
+            })}
           </div>
         )}
         {error && <Notice error={error}/>}
@@ -92,6 +102,7 @@ function RecordDialog({ name, action, refs, onSaved, onCancel }) {
 }
 
 function Records({name, knownRefs, version, bump}) {
+  const zone = useZone();
   const [action, setAction] = useState(null);
   const [q, setQ] = useState('');
   const [dir, setDir] = useState('asc');
@@ -118,8 +129,12 @@ function Records({name, knownRefs, version, bump}) {
   }, [fields, version, knownRefs]);
 
   function show(key, field, row) {
-    if (field.type === 'ref') return refs[field.collection]?.find(item => item.id === row[key])?.name ?? '…';
-    if (field.type === 'datetime') return new Date(row[key]).toLocaleString('ru-RU');
+    if (field.type === 'ref') {
+      const match = refs[field.collection]?.find(item => item.id === row[key]);
+      if (!match) return '…';
+      return withPhoto(field.collection) ? <span className="identity"><Photo kind={field.collection} row={match}/>{match.name}</span> : match.name;
+    }
+    if (field.type === 'datetime') return new Date(row[key]).toLocaleString('ru-RU',{timeZone:zone});
     return row[key] ?? '—';
   }
 
@@ -146,7 +161,7 @@ function Records({name, knownRefs, version, bump}) {
         <div className="records">
           {data.map(row => (
             <article className="panel" key={row.id}>
-              <h3>{row.name}</h3>
+              <h3 className="identity">{withPhoto(name) && <Photo kind={name} row={row}/>}{row.name}</h3>
               <dl>
                 {Object.entries(fields).filter(([key]) => key !== 'name').map(([key, field]) => (
                   <div key={key}><dt>{field.label}</dt><dd>{show(key, field, row)}</dd></div>
@@ -174,5 +189,5 @@ export function Admin(){
 export function Cabinet({user}){
   const [version,setVersion]=useState(0),{data,error}=useData('schedule',version);
   const refs=React.useMemo(()=>({orders:data??[]}),[data]);
-  return <><Title subtitle={user.name}>Расписание рейсов</Title>{!data?<Notice error={error}/>:!data.length?<p>Назначенные рейсы появятся здесь после распределения диспетчером.</p>:<div className="records">{data.map(o=><article className="panel" key={o.id}><small>{o.name} · {o.status}</small><h3>{o.origin} → {o.destination}</h3><Stamp label="Отправление" value={o.departure}/><dl><div><dt>Заказчик</dt><dd>{o.clients.organization} · {o.clients.name} · {o.clients.phone}</dd></div><div><dt>Груз</dt><dd>{o.cargo.name} · {o.cargo.kind}</dd></div><div><dt>Машина</dt><dd>{o.vehicles.name} · {o.vehicles.plate}</dd></div><div><dt>Перевозка</dt><dd>{o.services.name} · {o.distance} км · {money(o.total)} BYN</dd></div></dl><Dates row={o}/></article>)}</div>}<Records name="notes" knownRefs={refs} version={version} bump={()=>setVersion(v=>v+1)}/></>;
+  return <><Title subtitle={user.name}>Расписание рейсов</Title>{!data?<Notice error={error}/>:!data.length?<p>Назначенные рейсы появятся здесь после распределения диспетчером.</p>:<div className="records">{data.map(o=><article className="panel" key={o.id}><small>{o.name} · {o.status}</small><h3>{o.origin} → {o.destination}</h3><Stamp label="Отправление" value={o.departure}/><dl><div><dt>Заказчик</dt><dd><span className="identity"><Photo kind="clients" row={o.clients}/><span>{o.clients.organization} · {o.clients.name} · {o.clients.phone}</span></span></dd></div><div><dt>Груз</dt><dd>{o.cargo.name} · {o.cargo.kind}</dd></div><div><dt>Машина</dt><dd><span className="identity"><Photo kind="vehicles" row={o.vehicles}/>{o.vehicles.name} · {o.vehicles.plate}</span></dd></div><div><dt>Перевозка</dt><dd>{o.services.name} · {o.distance} км · {money(o.total)} BYN</dd></div></dl><Dates row={o}/></article>)}</div>}<Records name="notes" knownRefs={refs} version={version} bump={()=>setVersion(v=>v+1)}/></>;
 }
