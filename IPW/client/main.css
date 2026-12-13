@@ -100,6 +100,20 @@ dl div:has(.identity) { align-items: center; }
 .login-details { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 8px 0 14px; color: #43554d; }
 .login-details strong, .reset-success strong { color: #193d33; overflow-wrap: anywhere; user-select: all; }
 .recover-link { display: block; margin: 6px 0; }
+.password-control { position: relative; margin-top: 5px; }
+.password-control input { display: block; min-height: 46px; padding-right: 50px; font-size: 1rem; }
+.password-control input::-ms-reveal { display: none; }
+.password-control button {
+  position: absolute; inset: 1px 1px 1px auto; width: 44px; padding: 0;
+  display: grid; place-items: center; border: 0; border-radius: 4px;
+  background: transparent; color: #435d51;
+}
+.password-control button:is(:hover, :focus-visible) { background: #eaf5d6; color: #173c2e; }
+.password-control button:focus-visible { outline-offset: -3px; }
+.password-control svg {
+  width: 21px; height: 21px; fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
 .reset-success { background: #edf4e0; padding: 14px; border-radius: 6px; }
 .login input[name=recoveryCode], .invite-dialog input { font-size: clamp(.72rem, 3.4vw, .95rem); }
 

@@ -4,6 +4,45 @@ import {useZone} from './time.jsx';
 
 const providersByName = {google:'Google', facebook:'Facebook'};
 
+function PasswordField({label, name = 'password', autoComplete = 'new-password'}) {
+  const id = React.useId();
+  const input = useRef(null);
+  const selection = useRef(null);
+  const [visible, setVisible] = useState(false);
+  const action = (visible ? 'Скрыть ' : 'Показать ') + (name === 'confirm' ? 'повтор пароля' : 'пароль');
+
+  function toggle() {
+    const {selectionStart, selectionEnd, selectionDirection} = input.current;
+    selection.current = [selectionStart, selectionEnd, selectionDirection];
+    setVisible(value => !value);
+  }
+
+  // Chromium resets the selection after a type change, just before the next frame.
+  React.useLayoutEffect(() => {
+    if (!selection.current) return;
+    const frame = requestAnimationFrame(() => input.current.setSelectionRange(...selection.current));
+    return () => cancelAnimationFrame(frame);
+  }, [visible]);
+
+  return <div className="password-field">
+    <label htmlFor={id}>{label}</label>
+    <div className="password-control">
+      <input ref={input} id={id} name={name} type={visible ? 'text' : 'password'} required
+        minLength={10} maxLength={128} autoComplete={autoComplete}
+        autoCapitalize="none" autoCorrect="off" spellCheck={false}/>
+      <button type="button" aria-controls={id} aria-label={action} title={action}
+        onMouseDown={event => event.preventDefault()} onClick={toggle}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          {visible ? <path d="M3 3l18 18M10.6 5.2 12 5c6.3 0 10 7 10 7a21 21 0 0 1-3.1 3.9M6.5 6.5C3.6 8.6 2 12 2 12s3.7 7 10 7c2 0 3.8-.7 5.5-1.6M10 10a3 3 0 0 0 4 4"/> : <>
+            <path d="M2 12s3.7-7 10-7 10 7 10 7-3.7 7-10 7S2 12 2 12Z"/>
+            <circle cx="12" cy="12" r="3"/>
+          </>}
+        </svg>
+      </button>
+    </div>
+  </div>;
+}
+
 function RecoverAccess({onBack, onSuccess}) {
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
@@ -31,12 +70,8 @@ function RecoverAccess({onBack, onSuccess}) {
         <input required name="recoveryCode" autoComplete="one-time-code" autoCapitalize="characters"
           spellCheck={false} maxLength={48} placeholder="RST-XXXXXX-XXXXXX-XXXXXX-XXXXXX"/>
       </label>
-      <label>Новый пароль
-        <input type="password" name="password" minLength={10} maxLength={128} required autoComplete="new-password"/>
-      </label>
-      <label>Повторите пароль
-        <input type="password" name="confirm" minLength={10} maxLength={128} required autoComplete="new-password"/>
-      </label>
+      <PasswordField label="Новый пароль"/>
+      <PasswordField label="Повторите пароль" name="confirm"/>
       <small>Минимум 10 символов. После смены пароля все предыдущие сеансы завершатся.</small>
       {error && <Notice error={error}/>}
       <button className="primary" disabled={busy}>Сменить пароль</button>
@@ -110,8 +145,7 @@ export function Login({providers, onLogin}) {
       {!social && <>
         <label>Логин<input required name="login" defaultValue={recovered} autoComplete="username" pattern="[A-Za-z0-9._\-]{3,48}"
           title="От 3 до 48 латинских букв, цифр, точек, дефисов или подчёркиваний"/></label>
-        <label>Пароль<input required name="password" type="password" minLength="10" maxLength="128"
-          autoComplete={registering ? 'new-password' : 'current-password'}/></label>
+        <PasswordField label="Пароль" autoComplete={registering ? 'new-password' : 'current-password'}/>
         {registering && <small>Пароль должен содержать не менее 10 символов.</small>}
       </>}
       {error && <Notice error={error}/>}
