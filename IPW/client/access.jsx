@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {api, Notice} from './ui.jsx';
+import {api, Notice, useData} from './ui.jsx';
 import {useZone} from './time.jsx';
 
 const providersByName = {google:'Google', facebook:'Facebook'};
@@ -59,6 +59,7 @@ export function Login({providers, onLogin}) {
   const [mode, setMode] = useState(Object.hasOwn(providersByName, pending) ? 'activate' : 'login');
   const [error, setError] = useState(params.has('error') ? 'Вход прерван. Попробуйте ещё раз.' : '');
   const [busy, setBusy] = useState(false);
+  const [needsName,setNeedsName] = useState(false);
   const [recovered, setRecovered] = useState('');
   if (mode === 'recover') return <RecoverAccess onBack={() => setMode('login')}
     onSuccess={login => {setRecovered(login); setMode('login');}}/>;
@@ -86,6 +87,7 @@ export function Login({providers, onLogin}) {
   function switchMode() {
     setError('');
     setRecovered('');
+    setNeedsName(false);
     setMode(registering ? 'login' : 'register');
     if (params.size) history.replaceState(null, '', '#/login');
   }
@@ -98,7 +100,12 @@ export function Login({providers, onLogin}) {
     <form key={mode} onSubmit={submit}>
       {registering && <label>Код приглашения
         <input required name="inviteCode" autoComplete="one-time-code" autoCapitalize="characters"
-          spellCheck={false} maxLength={48} placeholder="TRK-XXXX-XXXX-XXXX-XXXX-XXXX"/>
+          spellCheck={false} maxLength={48} placeholder="Код от диспетчера"
+          onChange={event => setNeedsName(event.target.value.replace(/[-\s]/g, '').toUpperCase().startsWith('NEW'))}/>
+      </label>}
+      {registering && needsName && <label>Имя и фамилия
+        <input required name="name" minLength={2} maxLength={100} autoComplete="name"/>
+        <small>Имя будет видно в открытом справочнике водителей.</small>
       </label>}
       {!social && <>
         <label>Логин<input required name="login" defaultValue={recovered} autoComplete="username" pattern="[A-Za-z0-9._\-]{3,48}"
@@ -126,14 +133,161 @@ export function Login({providers, onLogin}) {
   </section>;
 }
 
-export function Invitation({row, refresh}) {
-  const zone = useZone();
+function reference(id) {
+  return '№ ' + id.slice(0,8).toUpperCase();
+}
+
+function CodeDialog({result, title, recovering, onClose, children}) {
   const dialog = useRef(null);
   const field = useRef(null);
+  const [message,setMessage] = useState('');
+  const timeZone = useZone();
+  React.useLayoutEffect(() => {
+    dialog.current.showModal();
+  }, []);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(result.code);
+      setMessage('Код скопирован');
+    } catch {
+      field.current?.select();
+      setMessage('Код выделен. Скопируйте его вручную.');
+    }
+  }
+  return <dialog ref={dialog} className="record-dialog invite-dialog" aria-label={title} onClose={onClose}>
+    <h2>{title}</h2>
+    {children}
+    <p>После закрытия окна код нельзя будет посмотреть повторно.</p>
+    <label>{recovering ? 'Код восстановления' : 'Одноразовый код'}
+      <input ref={field} readOnly value={result.code} onFocus={e => e.target.select()}/>
+    </label>
+    <p className="muted">Действует до {new Date(result.expiresAt).toLocaleString('ru-RU',{timeZone})} · {timeZone}</p>
+    <div className="actions">
+      <button className="primary" onClick={copy}>Скопировать код</button>
+      <button onClick={() => dialog.current.close()}>Закрыть</button>
+    </div>
+    {message && <p role="status">{message}</p>}
+  </dialog>;
+}
+
+function DriverChoice({onClose, onManual, onInvite, busy, error, retry}) {
+  const dialog = useRef(null);
+  React.useLayoutEffect(() => {
+    const element = dialog.current;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  return <dialog ref={dialog} className="record-dialog driver-choice" aria-labelledby="driver-choice-title"
+    onCancel={event => {
+      event.preventDefault();
+      if (!busy) onClose();
+    }}>
+    <header>
+      <h2 id="driver-choice-title">Добавить водителя</h2>
+      <button aria-label="Закрыть" disabled={busy} onClick={onClose}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <button className="driver-option" onClick={onInvite} disabled={busy || !!retry}>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/>
+      </svg>
+      <span><strong>{busy ? 'Создаём код…' : 'Выдать код приглашения'}</strong>
+        <small>Водитель сам заполнит данные при регистрации. Код действует 24 часа.</small>
+      </span>
+    </button>
+    {error && <div className="invite-failure" role="alert">
+      {error}
+      {retry && <button className="link" onClick={retry}>Повторить запрос</button>}
+    </div>}
+    <button className="driver-option" disabled={busy} onClick={onManual}>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="9" cy="8" r="4"/><path d="M2 20v-1a6 6 0 0 1 6-5h2a6 6 0 0 1 6 5v1M19 8v6m-3-3h6"/>
+      </svg>
+      <span><strong>Заполнить карточку вручную</strong>
+        <small>Вы внесёте данные и сможете сразу назначить рейс. Код можно выдать позже.</small>
+      </span>
+    </button>
+  </dialog>;
+}
+
+export function DriverActions({version,refresh,onManual}) {
+  const [choosing,setChoosing] = useState(false);
+  const timeZone = useZone();
+  const {data,error} = useData('invitations',version);
+  const [result,setResult] = useState(null);
+  const [busy,setBusy] = useState(false);
+  const [failure,setFailure] = useState('');
+  const [now,setNow] = useState(Date.now);
+  const active = (data || []).filter(i => Date.parse(i.expiresAt) > now);
+  const expiresAt = active.at(-1)?.expiresAt;
+  useEffect(() => {
+    if (!expiresAt) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, Date.parse(expiresAt)-Date.now())+10);
+    return () => clearTimeout(timer);
+  },[expiresAt]);
+  async function change(method,id) {
+    if (busy) return;
+    setBusy(true);
+    setFailure('');
+    try {
+      const issued = await api(id ? 'invitations/open/'+id : 'invitations',method);
+      if (method === 'POST') {
+        setChoosing(false);
+        setResult(issued);
+      }
+    } catch(e) {
+      setFailure(e.message);
+    } finally {
+      setBusy(false);
+      refresh();
+    }
+  }
+  const unavailable = error === 'Адрес не найден'
+    ? 'Сервер не поддерживает приглашения без карточки. Перезапустите сервер и обновите страницу.'
+    : error && 'Не удалось загрузить приглашения. Проверьте соединение с сервером.';
+  return <>
+    <div className="section-heading driver-heading">
+      <h2>Водители</h2>
+      <button className="primary" aria-haspopup="dialog" disabled={busy} onClick={() => {
+        setFailure('');
+        setChoosing(true);
+      }}>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg>
+        Добавить водителя
+      </button>
+    </div>
+    {choosing && <DriverChoice onClose={() => {setChoosing(false); setFailure('');}}
+      onManual={() => {setChoosing(false); setFailure(''); onManual();}}
+      onInvite={() => change('POST')} busy={busy} error={unavailable || failure}
+      retry={unavailable ? refresh : null}/>}
+    {active.length > 0 && <details className="open-invites">
+      <summary>Активные приглашения без карточки ({active.length})</summary>
+      <small>Здесь видны только номера приглашений. Перевыпуск сразу отменяет старый код.</small>
+      {active.map(i => <div className="issue-row" key={i.openId}>
+        <span><b>{reference(i.openId)}</b> · до {new Date(i.expiresAt).toLocaleString('ru-RU',{timeZone})}</span>
+        <div className="actions">
+          <button disabled={busy} onClick={() => change('POST',i.openId)}>Перевыпустить код</button>
+          <button disabled={busy} onClick={() => change('DELETE',i.openId)}>Отозвать код</button>
+        </div>
+      </div>)}
+    </details>}
+    {!choosing && failure && <Notice error={failure}/>}
+    {!choosing && error && <div className="invite-failure" role="alert">
+      {unavailable} <button className="link" onClick={refresh}>Повторить запрос</button>
+    </div>}
+    {result && <CodeDialog result={result} title="Приглашение нового водителя" onClose={() => setResult(null)}>
+      <p>Приглашение <strong>{reference(result.openId)}</strong>. Передайте код лично одному водителю.
+        После регистрации появится новая карточка.</p>
+    </CodeDialog>}
+  </>;
+}
+
+export function Invitation({row, refresh}) {
+  const zone = useZone();
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
   const recovering = row.hasAccount;
   const title = recovering ? 'Восстановление доступа' : 'Приглашение водителя';
   const expiresAt = result?.expiresAt ?? (recovering ? row.recoveryExpiresAt : row.inviteExpiresAt);
@@ -148,9 +302,6 @@ export function Invitation({row, refresh}) {
     return () => clearTimeout(timer);
   }, [expiresAt]);
 
-  React.useLayoutEffect(() => {
-    if (result && dialog.current) dialog.current.showModal();
-  }, [result]);
 
   if (recovering && !row.login) return <LoginDetails account={row}/>;
 
@@ -158,7 +309,6 @@ export function Invitation({row, refresh}) {
     if (busy) return;
     setBusy(true);
     setError('');
-    setMessage('');
     try {
       const data = await api((recovering ? 'recoveries/' : 'invitations/') + row.id, method);
       if (method === 'POST') {
@@ -170,16 +320,6 @@ export function Invitation({row, refresh}) {
       refresh();
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(result.code);
-      setMessage('Код скопирован');
-    } catch {
-      field.current.select();
-      setMessage('Код выделен. Скопируйте его вручную.');
     }
   }
 
@@ -195,20 +335,9 @@ export function Invitation({row, refresh}) {
     </div>
     {active && <small>Перевыпуск сразу отменяет прежний код.</small>}
     {error && <Notice error={error}/>}
-    {result && <dialog ref={dialog} className="record-dialog invite-dialog" aria-label={title}
-      onClose={() => {setResult(null); setMessage('');}}>
-        <h2>{title}</h2>
-        {recovering && <p>Проверьте личность водителя. С этим кодом можно сменить пароль аккаунта <strong>{row.login}</strong> в течение 15 минут.</p>}
-        <p>Передайте код лично водителю <strong>{row.name}</strong>. После закрытия окна код нельзя будет посмотреть повторно.</p>
-        <label>{recovering ? 'Код восстановления' : 'Одноразовый код'}
-          <input ref={field} readOnly value={result.code} onFocus={e => e.target.select()}/>
-        </label>
-        <p className="muted">Действует до {format(result.expiresAt)} · {zone}</p>
-        <div className="actions">
-          <button className="primary" onClick={copy}>Скопировать код</button>
-          <button onClick={() => dialog.current.close()}>Закрыть</button>
-        </div>
-        {message && <p role="status">{message}</p>}
-    </dialog>}
+    {result && <CodeDialog result={result} title={title} recovering={recovering} onClose={() => setResult(null)}>
+      {recovering && <p>Проверьте личность водителя. С этим кодом можно сменить пароль аккаунта <strong>{row.login}</strong> в течение 15 минут.</p>}
+      <p>Передайте код лично водителю <strong>{row.name}</strong>.</p>
+    </CodeDialog>}
   </div>;
 }

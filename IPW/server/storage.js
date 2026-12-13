@@ -47,7 +47,7 @@ async function openMongo(uri){
     if(name==='notes') definition.driverId=String;
     if(name==='accounts') Object.assign(definition,{name:String,role:{type:String,enum:['driver','admin']},password:String,driverId:String,
       recoveryDigest:String,recoveryExpiresAt:Date,sessionVersion:Number});
-    if(name==='invitations') Object.assign(definition,{driverId:{type:String,required:true},expiresAt:{type:Date,required:true}});
+    if(name==='invitations') Object.assign(definition,{driverId:String,openId:String,expiresAt:{type:Date,required:true}});
     if(name==='settings') definition.value=Number;
     tables[name]=connection.model(name,new mongoose.Schema(definition,{versionKey:false,collection:name}));
     await tables[name].createCollection();

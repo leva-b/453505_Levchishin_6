@@ -4,7 +4,7 @@ import {Photo,PhotoInput,PhotoChoice,withPhoto} from './photos.jsx';
 import {asInput,asInstant,Stamp,useZone} from './time.jsx';
 import {api,Dates,Field,Notice,SearchBox,Title,money,useData} from './ui.jsx';
 
-import {Invitation} from './access.jsx';
+import {Invitation,DriverActions} from './access.jsx';
 
 function formValue(row,key,field,zone){
   const v=row?.[key];if(!v)return v??'';
@@ -71,7 +71,7 @@ function RecordDialog({ name, action, refs, onSaved, onCancel }) {
         if (!busy) onCancel();
       }}>
       <form onSubmit={submit}>
-        <h2 id="record-title">{removing ? 'Удалить запись?' : row ? 'Редактирование' : 'Новая запись'}</h2>
+        <h2 id="record-title">{removing ? 'Удалить запись?' : row ? 'Редактирование' : name === 'drivers' ? 'Карточка водителя' : 'Новая запись'}</h2>
         {removing ? <p>{row.name}</p> : (
           <div className="field-grid">
             {withPhoto(name) && <PhotoInput kind={name} row={row || values} value={photo} onChange={setPhoto} disabled={busy}/>}
@@ -134,10 +134,12 @@ function Records({name, knownRefs, version, bump}) {
 
   return (
     <section className="record-section">
-      <div className="section-heading">
-        <h2>{label}</h2>
-        <button className="primary" onClick={() => setAction({mode: 'create'})}>Добавить запись</button>
-      </div>
+      {name === 'drivers'
+        ? <DriverActions version={version} refresh={bump} onManual={() => setAction({mode:'create'})}/>
+        : <div className="section-heading">
+            <h2>{label}</h2>
+            <button className="primary" onClick={() => setAction({mode: 'create'})}>Добавить запись</button>
+          </div>}
       {action && <RecordDialog name={name} action={action} refs={refs}
         onCancel={() => setAction(null)}
         onSaved={() => { setAction(null); bump(); }}/>}

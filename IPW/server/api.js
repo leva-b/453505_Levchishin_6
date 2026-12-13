@@ -2,7 +2,7 @@ import { randomUUID,randomBytes } from 'node:crypto';
 import { age,models,normalize } from '../shared/domain.js';
 import { check,hash,sessionAccount,sessionCookie,tokenTools,verify } from './auth.js';
 import {attachPhoto,photoTables,preparePhoto,profile,servePhoto,setProfilePhoto,uploadLimit} from './photos.js';
-import {activateDriver,driverAccess,invitationKey,issueInvitation,revokeInvitation} from './invitations.js';
+import {activateDriver,driverAccess,invitationKey,issueInvitation,manageOpenInvitation,openInvitations,revokeInvitation} from './invitations.js';
 import { oauth,oauthConfig } from './oauth.js';
 import {driverRecovery,recover} from './recovery.js';
 import { roadData } from './external.js';
@@ -104,9 +104,16 @@ export function createApi(store,env,fetcher=fetch){
         const result=await store.write(db=>driverRecovery(db,name,method==='DELETE'));
         return json(res,result,method==='POST'?201:200);
       }
-      if(section==='invitations' && name && path.length===2){
+      if(section==='invitations'){
         check(user,401,'Требуется вход');
         check(user.role==='admin',403,'Недостаточно прав');
+        if(path.length===1 && method==='GET')return json(res,await store.read(openInvitations));
+        if(path.length===1 && method==='POST')return json(res,await store.write(db=>manageOpenInvitation(db)),201);
+        if(name==='open' && id && (method==='DELETE'||method==='POST')){
+          const result=await store.write(db=>manageOpenInvitation(db,id,method==='DELETE'));
+          return json(res,result,method==='POST'?201:200);
+        }
+        check(path.length===2 && name,404,'Адрес не найден');
         if(method==='POST')return json(res,await store.write(db=>issueInvitation(db,name)),201);
         if(method==='DELETE')return json(res,await store.write(db=>revokeInvitation(db,name)));
         check(false,405,'Метод недоступен');
@@ -154,7 +161,7 @@ export function createApi(store,env,fetcher=fetch){
               401,'Подтвердите вход через выбранный сервис ещё раз');
             const key=invitationKey(body.inviteCode);
             const password=social?null:await hash(body.password);
-            account=await store.write(db=>activateDriver(db,key,aid,password));
+            account=await store.write(db=>activateDriver(db,key,aid,password,body.name));
           }
           attempts.delete(attemptKey);
           res.setHeader('Set-Cookie',[sessionCookie(tokens,account),tokens.clear('pending_oauth')]);

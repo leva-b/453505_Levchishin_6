@@ -252,3 +252,72 @@ test('Фото администратора закрыто для остальн
   assert.equal((await readPhoto(photoId)).status,401);
   await change(null);
 });
+
+const issueOpen = async () => {
+  const result = await request('invitations',{method:'POST',cookie:admin});
+  assert.equal(result.status,201);
+  return result.data;
+};
+
+test('Несколько приглашений без карточки доступны только диспетчеру, каждое отзывается отдельно',async()=>{
+  for (const cookie of [undefined,driver]) {
+    const expected = cookie ? 403 : 401;
+    for(const [path,method] of [['invitations','GET'],['invitations','POST'],['invitations/open/test','POST'],['invitations/open/test','DELETE']]){
+      assert.equal((await request(path,{method,cookie})).status,expected);
+    }
+  }
+  const before = (await request('data/drivers')).data;
+  const first = await issueOpen(), second = await issueOpen();
+  const active = (await request('invitations',{cookie:admin})).data;
+  assert.ok(active.some(i=>i.openId===first.openId) && active.some(i=>i.openId===second.openId));
+  assert.ok(active.every(i=>!i.code && !i.id));
+  assert.deepEqual((await request('data/drivers')).data,before);
+  const replace = await request('invitations/open/'+first.openId,{cookie:admin,method:'POST'});
+  assert.equal(replace.status,201);
+  assert.notEqual(replace.data.code,first.code);
+  assert.equal((await signup('discarded',first.code)).status,422);
+  assert.equal((await request('invitations/open/'+second.openId,{cookie:admin,method:'DELETE'})).status,200);
+  assert.equal((await signup('discarded',second.code)).status,422);
+  assert.deepEqual((await request('data/drivers')).data,before);
+  assert.equal((await signup('new.by.code',replace.data.code)).status,200);
+});
+
+test('Одно приглашение создаёт ровно одну карточку, даже с ошибками и одновременной регистрацией',async()=>{
+  const count = (await request('data/drivers')).data.length;
+  const {code,openId} = await issueOpen();
+  assert.match(code,/^NEW-/);
+  const register = (name,login) => request('auth/register',{method:'POST',body:{
+    login,name,password:'test-password',inviteCode:code.toLowerCase(),role:'admin',driverId:'d0'
+  }});
+  assert.equal((await register('   ','empty.name')).status,422);
+  assert.equal((await register('Тестовый водитель','admin')).status,409);
+  assert.equal((await request('data/drivers')).data.length,count);
+  const responses = await Promise.all(['open.a','open.b'].map(login=>register('  Иван  Тестов ',login)));
+  assert.deepEqual(responses.map(r=>r.status).sort(),[200,422]);
+  const ok = responses.find(r=>r.status===200);
+  assert.equal(ok.data.user.name,'Иван Тестов');
+  assert.equal(ok.data.user.role,'driver');
+  assert.notEqual(ok.data.user.driverId,'d0');
+  assert.deepEqual((await request('schedule',{cookie:ok.cookie})).data,[]);
+  assert.equal((await request('data/drivers')).data.length,count+1);
+  assert.ok(!(await request('invitations',{cookie:admin})).data.some(i=>i.openId===openId));
+  assert.equal((await request('invitations/open/'+openId,{cookie:admin,method:'POST'})).status,404);
+});
+
+test('Новый водитель по коду без карточки через Google и Facebook',async()=>{
+  const socialApi = createApi(db,env,async url => url.includes('token')
+    ? Response.json({access_token:'test'})
+    : Response.json({sub:'unbound-google',id:'unbound-facebook'}));
+  for (const provider of ['google','facebook']) {
+    const {code} = await issueOpen();
+    const start = await exchange(socialApi,'/api/auth/'+provider);
+    const state = new URL(start.headers.location).searchParams.get('state');
+    const cookies = res => res.headers['set-cookie'].map(c=>c.split(';')[0]).join('; ');
+    const cb = await exchange(socialApi,'/api/auth/'+provider+'/callback?code=test&state='+state,{headers:{cookie:cookies(start)}});
+    const result = await exchange(socialApi,'/api/auth/activate',{method:'POST',headers:{cookie:cookies(cb),'content-type':'application/json'},body:JSON.stringify({provider,name:'Новый водитель',inviteCode:code})});
+    assert.equal(result.status,200);
+    assert.equal(JSON.parse(result.text).user.provider,provider);
+    assert.equal(JSON.parse(result.text).user.name,'Новый водитель');
+    assert.equal((await signup('reuse.social',code)).status,422);
+  }
+});
