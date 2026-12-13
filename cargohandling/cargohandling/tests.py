@@ -16,6 +16,58 @@ from .models import (
 )
 
 
+class InteractiveTests(TestCase):
+    def setUp(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        self.service = Service.objects.create(name='Доставка', price='123.45')
+        today = timezone.localdate()
+        self.promo = Promo.objects.create(code='CARGO', discount_percent=10,
+            valid_from=today, valid_to=today + timedelta(days=1))
+        session = self.client.session
+        session['cart_service_ids'] = [self.service.pk]
+        session.save()
+
+    def test_discount_is_recalculated_and_survives_page_change(self):
+        response = self.client.post(reverse('apply_promo'), {'code': ' cargo ', 'total': '0'})
+        self.assertEqual(response.json()['total'], '111.10')
+        self.assertEqual(self.client.get(reverse('payment')).context['total'], Decimal('111.10'))
+        self.service.price = Decimal('200.00')
+        self.service.save()
+        self.assertEqual(self.client.get(reverse('cart')).context['total'], Decimal('180.00'))
+        self.promo.is_active = False
+        self.promo.save()
+        self.assertEqual(self.client.get(reverse('payment')).context['total'], Decimal('200.00'))
+
+    def test_invalid_future_and_removed_promos(self):
+        from datetime import timedelta
+        self.client.post(reverse('apply_promo'), {'code': 'CARGO'})
+        response = self.client.post(reverse('apply_promo'), {'code': 'INVALID'})
+        self.assertFalse(response.json()['valid'])
+        self.assertEqual(response.json()['total'], '123.45')
+        self.promo.valid_from += timedelta(days=1)
+        self.promo.save()
+        self.assertFalse(self.client.post(reverse('apply_promo'), {'code': 'CARGO'}).json()['valid'])
+        self.assertEqual(self.client.post(reverse('apply_promo'), {'code': ''}).json()['discount'], '0.00')
+        self.assertEqual(self.client.get(reverse('apply_promo')).status_code, 405)
+        secured_client = WebClient(enforce_csrf_checks=True)
+        self.assertEqual(secured_client.post(reverse('apply_promo'), {'code': 'CARGO'}).status_code, 403)
+
+    @patch('cargohandling.views.get_world_time', return_value={})
+    @patch('cargohandling.views.get_usd_byn_rate', return_value={})
+    def test_banner_interval_permissions_and_validation(self, *_):
+        company = CompanyInfo.objects.create(name='Компания', banner_interval=5)
+        self.assertEqual(self.client.post(reverse('index'), {'interval': 10}).status_code, 403)
+        staff = User.objects.create_user('staff', is_staff=True)
+        self.client.force_login(staff)
+        self.client.post(reverse('index'), {'interval': 1})
+        company.refresh_from_db()
+        self.assertEqual(company.banner_interval, 5)
+        self.assertEqual(self.client.post(reverse('index'), {'interval': 10}).status_code, 302)
+        company.refresh_from_db()
+        self.assertEqual(company.banner_interval, 10)
+
+
 class ValidationTests(TestCase):
     def test_phone_validation_accepts_required_format(self):
         validate_phone('+375 (29) 123-45-67')
@@ -119,7 +171,7 @@ class OrderAccessTests(TestCase):
 
 
 class StatisticsTests(TestCase):
-    def test_statistics_page_uses_html_chart_without_javascript(self):
+    def test_statistics_page_uses_server_rendered_chart(self):
         admin = User.objects.create_superuser('admin', password='StrongPass123!')
         client_user = User.objects.create_user('client', password='StrongPass123!')
         client = Client.objects.create(
@@ -145,7 +197,8 @@ class StatisticsTests(TestCase):
         response = web.get(reverse('statistics'))
 
         self.assertContains(response, 'Диаграмма')
-        self.assertNotContains(response, '<script')
+        self.assertContains(response, 'site.js')
+        self.assertNotContains(response, '<canvas')
         # PNG chart endpoint exists for superuser
         chart = web.get(reverse('statistics_status_chart'))
         self.assertEqual(chart.status_code, 200)

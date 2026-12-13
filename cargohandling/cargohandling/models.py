@@ -2,6 +2,7 @@ import re
 from django.contrib.auth.models import User
 from django.db import models
 from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator, MaxValueValidator
 
 def validate_phone(value):
     pattern = r'^\+375\s*\(\d{2}\)\s*\d{3}-?\s?\d{2}-?\s?\s?\d{2}$'
@@ -328,6 +329,8 @@ class Promo(models.Model):
             raise ValidationError({'valid_to': 'Дата окончания не может быть раньше даты начала.'})
 
 class CompanyInfo(models.Model):
+    banner_interval = models.PositiveIntegerField('Интервал баннеров, секунд', default=5,
+        validators=[MinValueValidator(2), MaxValueValidator(60)])
     certificate = models.TextField('Сертификат', blank=True)
     name = models.CharField(
         'Название компании',max_length=200)

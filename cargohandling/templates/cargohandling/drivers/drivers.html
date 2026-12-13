@@ -7,14 +7,16 @@
 <p>Фотографии иллюстрируют вымышленные профили водителей учебного проекта.</p>
 
 <form method="get">
-    <input type="text" name="q" value="{{ q }}" placeholder="Поиск по фамилии или имени">
-    <label>Сортировка:
-        <select name="sort">
+    <div class="form-fields">
+        <label for="filter-q">Поиск:</label>
+        <input id="filter-q" type="text" name="q" value="{{ q }}" placeholder="Поиск по фамилии или имени">
+        <label for="filter-sort">Сортировка:</label>
+        <select id="filter-sort" name="sort">
             <option value="last_name" {% if sort == 'last_name' %}selected{% endif %}>По фамилии</option>
             <option value="experience_years" {% if sort == 'experience_years' %}selected{% endif %}>Стаж ↑</option>
             <option value="-experience_years" {% if sort == '-experience_years' %}selected{% endif %}>Стаж ↓</option>
         </select>
-    </label>
+    </div>
     <button type="submit">Применить</button>
     {% if q or sort != 'last_name' %}<a href="{% url 'drivers' %}">Сбросить</a>{% endif %}
 </form>

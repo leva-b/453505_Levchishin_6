@@ -6,16 +6,13 @@
 <h1>Транспорт</h1>
 
 <form method="get">
-    <p>
-        <label>Поиск:
-            <input type="search" name="q" value="{{ q }}" placeholder="Марка или модель">
-        </label>
-        <label>
-            <input type="checkbox" name="available" value="1" {% if available == "1" %}checked{% endif %}>
-            Только свободные
-        </label>
-        <button type="submit">Показать</button>
-    </p>
+    <div class="form-fields">
+        <label for="filter-q">Поиск:</label>
+        <input id="filter-q" type="search" name="q" value="{{ q }}" placeholder="Марка или модель">
+        <label for="filter-available">Только свободные</label>
+        <input id="filter-available" type="checkbox" name="available" value="1" {% if available == "1" %}checked{% endif %}>
+    </div>
+    <button type="submit">Показать</button>
 </form>
 
 {% for vehicle in vehicles %}

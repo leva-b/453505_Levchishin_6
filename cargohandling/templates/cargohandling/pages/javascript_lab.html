@@ -1,0 +1,62 @@
+{% extends 'cargohandling/base.html' %}
+{% load static %}
+{% block title %}Практикум JavaScript — ГрузоПеревозки{% endblock %}
+{% block extra_head %}
+<script src="{% static 'cargohandling/js/practice-logic.js' %}" defer></script>
+<script src="{% static 'cargohandling/js/practice.js' %}?v=2" defer></script>
+{% endblock %}
+{% block content %}
+<h1>Практикум JavaScript</h1>
+<noscript>Для выполнения заданий включите JavaScript в браузере.</noscript>
+<section>
+    <h2 id="matrix-title">Таблица случайных чисел</h2>
+    <form id="matrix-form">
+        <div class="form-fields">
+            <label for="matrix-size">Размер квадратной таблицы</label>
+            <input id="matrix-size" type="number" min="1" max="20" value="5" required>
+            <label for="selection-limit">Не более ячеек в каждой строке и каждом столбце</label>
+            <input id="selection-limit" type="number" min="1" max="20" value="2" required>
+        </div>
+        <button type="submit">Создать таблицу</button>
+    </form>
+    <p>Щёлкните по ячейке, чтобы выделить её. Чётные числа выделяются зелёным, нечётные — розовым.</p>
+    <p>Соседние слева и справа ячейки выделять нельзя. Изменение ограничения снимает выделение.</p>
+    <div class="lab-actions">
+        <button type="button" id="matrix-transpose">Транспонировать</button>
+        <button type="button" id="matrix-row">Добавить строку</button>
+        <button type="button" id="matrix-column">Добавить столбец</button>
+    </div>
+    <p id="matrix-message" role="status"></p>
+    <div class="matrix-wrap" id="matrix-container"></div>
+</section>
+<section>
+    <h2 id="inheritance-title">Наследование и декоратор</h2>
+    <p>Базовая перевозка и экспресс-доставка реализованы через прототипы и через class / extends.
+        В базовом классе пять функций — геттер, сеттер, стоимость, время доставки и описание.</p>
+    <form id="delivery-demo">
+        <div class="form-fields">
+            <label for="demo-distance">Маршрут, км</label>
+            <input id="demo-distance" name="distance" type="number" min="1" max="100000" value="120" required>
+            <label for="demo-rate">Тариф, BYN/км</label>
+            <input id="demo-rate" name="rate" type="number" min="0.01" max="10000" step="0.01" value="2" required>
+            <label for="demo-surcharge">Доплата за экспресс, BYN</label>
+            <input id="demo-surcharge" name="surcharge" type="number" min="0.01" max="10000" step="0.01" value="30" required>
+            <label for="demo-discount">Скидка декоратора, %</label>
+            <input id="demo-discount" name="discount" type="number" min="0" max="100" value="10" required>
+        </div>
+        <button type="submit">Сравнить реализации</button>
+    </form>
+    <pre class="lab-output" id="delivery-output" aria-live="polite"></pre>
+</section>
+<section>
+    <h2>Вариант 6. Багаж пассажиров</h2>
+    <p>Найти пассажиров, у которых средний вес вещи отличается от общего среднего не более чем на 0,3 кг.
+        Общий средний равен суммарному весу багажа, делённому на количество всех вещей.</p>
+    <form id="baggage-form">
+        <div id="baggage-passengers"></div>
+        <button type="button" id="baggage-add">Добавить пассажира</button>
+        <button type="submit">Рассчитать</button>
+        <div id="baggage-result" class="lab-output" role="status"></div>
+    </form>
+</section>
+{% endblock %}
