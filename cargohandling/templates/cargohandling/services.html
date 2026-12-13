@@ -4,17 +4,17 @@
 <h1>Услуги</h1>
 
 <form method="get">
-    <p>
-        <label>Поиск: <input type="search" name="q" value="{{ q }}" placeholder="Название услуги"></label>
-        <label>Сортировка:
-            <select name="sort">
-                <option value="name" {% if sort == "name" %}selected{% endif %}>По названию</option>
-                <option value="price" {% if sort == "price" %}selected{% endif %}>Цена по возрастанию</option>
-                <option value="-price" {% if sort == "-price" %}selected{% endif %}>Цена по убыванию</option>
-            </select>
-        </label>
-        <button type="submit">Показать</button>
-    </p>
+    <div class="form-fields">
+        <label for="filter-q">Поиск:</label>
+        <input id="filter-q" type="search" name="q" value="{{ q }}" placeholder="Название услуги">
+        <label for="filter-sort">Сортировка:</label>
+        <select id="filter-sort" name="sort">
+            <option value="name" {% if sort == "name" %}selected{% endif %}>По названию</option>
+            <option value="price" {% if sort == "price" %}selected{% endif %}>Цена по возрастанию</option>
+            <option value="-price" {% if sort == "-price" %}selected{% endif %}>Цена по убыванию</option>
+        </select>
+    </div>
+    <button type="submit">Показать</button>
 </form>
 
 {% for service in services %}

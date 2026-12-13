@@ -6,6 +6,8 @@ from io import BytesIO
 
 from django.http import JsonResponse
 from django.http import HttpResponse
+from django.http import HttpResponseForbidden
+from django.views.decorators.http import require_POST
 from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
@@ -22,10 +24,11 @@ from .models import (
 from .forms import (
     ClientProfileForm, DriverProfileForm, JobApplicationDecisionForm,
     JobApplicationForm, OrderForm, OrderStatusForm, ReviewForm,
-    RegisterForm, LoginForm, UserProfileForm,
+    RegisterForm, LoginForm, UserProfileForm, BannerSettingsForm,
 )
 from .external_apis import get_usd_byn_rate, get_world_time
 from .models import Partner
+from .cart_pricing import cart_summary
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -93,12 +96,25 @@ def _orders_for_user(user):
 
 def index(request):
     """Главная: последняя опубликованная статья."""
+    company = CompanyInfo.objects.first()
+    banner_form = BannerSettingsForm(initial={'interval': company.banner_interval if company else 5})
+    if request.method == 'POST':
+        if not request.user.is_staff and not request.user.is_superuser:
+            return HttpResponseForbidden('Настройка доступна администратору.')
+        banner_form = BannerSettingsForm(request.POST)
+        if banner_form.is_valid():
+            if company is None:
+                company = CompanyInfo.objects.create(name='ГрузоПеревозки')
+            company.banner_interval = banner_form.cleaned_data['interval']
+            company.save(update_fields=['banner_interval'])
+            return redirect('index')
     last_article = Article.objects.filter(is_published=True).first()
     world_time = get_world_time()
     currency_rate = get_usd_byn_rate()
     return render(request, 'cargohandling/pages/index.html', {
         'last_article': last_article,
-        'company': CompanyInfo.objects.first(),
+        'company': company,
+        'banner_form': banner_form,
         'services': Service.objects.filter(is_active=True),
         'partners': Partner.objects.all(),
         'world_time': world_time,
@@ -277,11 +293,23 @@ def cart(request):
             remove_id = None
         request.session['cart_service_ids'] = [pk for pk in cart_ids if pk != remove_id]
         return redirect('cart')
-    available = Service.objects.filter(pk__in=cart_ids, is_active=True)
-    by_id = {service.pk: service for service in available}
-    services = [by_id[pk] for pk in cart_ids if pk in by_id]
-    return render(request, 'cargohandling/pages/cart.html', {
-        'services': services, 'total': sum((service.price for service in services), Decimal('0.00')),
+    return render(request, 'cargohandling/pages/cart.html', cart_summary(request.session))
+
+
+@require_POST
+def apply_promo(request):
+    code = request.POST.get('code', '').strip()
+    request.session['cart_promo'] = code
+    summary = cart_summary(request.session)
+    if code and not summary['promo']:
+        request.session.pop('cart_promo', None)
+        message = 'Промокод не найден или срок его действия ещё не начался либо уже закончился.'
+    else:
+        message = 'Промокод применён.' if code else 'Промокод снят.'
+    return JsonResponse({
+        'valid': not code or summary['promo'] is not None,
+        'message': message, 'subtotal': str(summary['subtotal']),
+        'discount': str(summary['discount']), 'total': str(summary['total']),
     })
 
 
@@ -290,12 +318,16 @@ def payment(request):
     form = DemoPaymentForm(request.POST or None)
     checked = request.method == 'POST' and form.is_valid()
     return render(request, 'cargohandling/pages/payment.html', {
-        'form': form, 'checked': checked,
+        'form': form, 'checked': checked, **cart_summary(request.session),
     })
 
 
 def client_guide(request):
     return render(request, 'cargohandling/pages/client_guide.html')
+
+
+def javascript_lab(request):
+    return render(request, 'cargohandling/pages/javascript_lab.html')
 
 def orders(request):
     if not request.user.is_authenticated:

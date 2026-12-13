@@ -7,7 +7,7 @@
 
 <form method="post">
     {% csrf_token %}
-    {{ form.as_div }}
+    {% include "cargohandling/form_fields.html" with form=form %}
 
     <button type="submit">Сохранить</button>
 </form>

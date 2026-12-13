@@ -46,16 +46,16 @@
                             <td>
                                 <form method="post" action="{% url 'job_application_decide' application.pk %}">
                                     {% csrf_token %}
-                                    <p>
-                                        <select name="status">
+                                    <div class="form-fields">
+                                        <label for="status-{{ application.pk }}">Статус</label>
+                                        <select id="status-{{ application.pk }}" name="status">
                                             {% for value, label in application.STATUS_CHOICES %}
                                                 <option value="{{ value }}" {% if application.status == value %}selected{% endif %}>{{ label }}</option>
                                             {% endfor %}
                                         </select>
-                                    </p>
-                                    <p>
-                                        <textarea name="admin_comment" rows="3">{{ application.admin_comment }}</textarea>
-                                    </p>
+                                        <label for="comment-{{ application.pk }}">Комментарий</label>
+                                        <textarea id="comment-{{ application.pk }}" name="admin_comment" rows="3">{{ application.admin_comment }}</textarea>
+                                    </div>
                                     <button type="submit">Сохранить</button>
                                 </form>
                             </td>

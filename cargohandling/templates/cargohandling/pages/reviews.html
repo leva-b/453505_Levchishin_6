@@ -9,22 +9,9 @@
 {% if user.is_authenticated %}
     <section id="review-form">
         <h2>Оставить отзыв</h2>
-        <form method="post">
+        <form class="review-form" method="post">
             {% csrf_token %}
-            {% for field in form %}
-                <div>
-                    <label for="{{ field.id_for_label }}">{{ field.label }}</label><br>
-                    {{ field }}
-                    {% if field.errors %}
-                        {% for error in field.errors %}
-                            <span>{{ error }}</span>
-                        {% endfor %}
-                    {% endif %}
-                </div>
-            {% endfor %}
-            {% if form.non_field_errors %}
-                <div>{{ form.non_field_errors }}</div>
-            {% endif %}
+            {% include "cargohandling/form_fields.html" %}
             <button type="submit">Отправить</button>
         </form>
     </section>
@@ -39,7 +26,7 @@
     <h2>Все отзывы ({{ reviews|length }})</h2>
     {% if reviews %}
         {% for review in reviews %}
-            <div>
+            <div class="review-card">
                 <strong>{{ review.user.username }}</strong>
                 &nbsp;
                 <span>

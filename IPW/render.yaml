@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: tract-ipw
+    runtime: node
+    branch: IPW
+    rootDir: IPW
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci && npm run build && npm test
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "24.24.0"
+      - key: NODE_ENV
+        value: production
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: MONGODB_URI
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: DRIVER_PASSWORD
+        sync: false
