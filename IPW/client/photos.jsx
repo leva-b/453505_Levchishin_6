@@ -1,3 +1,4 @@
+import {LoginDetails} from './access.jsx';
 import React, {useRef, useState} from 'react';
 import {api, Notice, Title} from './ui.jsx';
 
@@ -76,6 +77,7 @@ export function Profile({user,onSave}) {
   }
   return <section className="profile panel">
     <Title subtitle={user.role === 'driver' ? 'Водитель' : 'Администратор'}>{user.name}</Title>
+    <LoginDetails account={user}/>
     <PhotoInput kind={user.driverId ? 'drivers':'accounts'} row={user} value={photo} disabled={busy}
       onChange={value => {setSaved(false); setError(''); setPhoto(value);}}/>
     {error && <Notice error={error}/>}

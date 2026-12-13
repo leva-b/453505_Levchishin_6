@@ -41,7 +41,7 @@ test('Render использует свой адрес для входа и за�
   const redirect = new URL(start.headers.location);
   assert.equal(redirect.searchParams.get('redirect_uri'),
     render.RENDER_EXTERNAL_URL + '/api/auth/google/callback');
-  assert.match(start.headers['set-cookie'], /; Secure/);
+  for (const cookie of start.headers['set-cookie']) assert.match(cookie, /; Secure/);
   const foreign = await exchange(api, '/api/auth/logout', {
     method: 'POST', headers: { origin: 'https://other.example' }
   });

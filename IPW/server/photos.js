@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import sharp from 'sharp';
-import {check} from './auth.js';
+import {check, loginInfo} from './auth.js';
 
 export const photoTables = ['drivers', 'clients', 'vehicles'];
 export const uploadLimit = 7_100_000; // 5 MiB as base64 plus form fields
@@ -60,7 +60,7 @@ export async function servePhoto(store, user, id, res) {
 export async function profile(store, user) {
   if (!user) return null;
   const person = user.driverId ? await store.read(db => db.get('drivers', user.driverId)) : user;
-  return {name:person.name, role:user.role, driverId:user.driverId ?? null, photoId:person.photoId ?? null};
+  return {...loginInfo(user), name:person.name, role:user.role, driverId:user.driverId ?? null, photoId:person.photoId ?? null};
 }
 
 export async function setProfilePhoto(store, user, value) {

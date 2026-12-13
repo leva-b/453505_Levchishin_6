@@ -1,4 +1,4 @@
-import { randomBytes, scrypt, timingSafeEqual, createHmac, randomUUID } from 'node:crypto';
+import { randomBytes, scrypt, timingSafeEqual, createHmac } from 'node:crypto';
 import { promisify } from 'node:util';
 const derive=promisify(scrypt);
 export class Problem extends Error {
@@ -35,10 +35,23 @@ export function tokenTools(secret,secure){
     clear:name=>cookie(name,'',0)
   };
 }
-export async function createDriver(db,id,name,password=null){
-  const driverId=randomUUID(), now=new Date().toISOString();
-  await db.put('drivers',{id:driverId,name,birthday:null,qualification:'Водитель',createdAt:now,updatedAt:now});
-  const account={id,name,driverId,role:'driver',password};
-  await db.put('accounts',account);
-  return account;
+
+// The existing local:<login> key is the single source of truth for both old and new users.
+export function loginInfo(account) {
+  const [provider, login] = account.id.split(':');
+  return {provider, login:provider === 'local' ? login : null};
+}
+
+export function sessionCookie(tokens, account) {
+  const identity = {accountId:account.id, version:account.sessionVersion ?? 0};
+  return tokens.create('sid', identity, 8 * 3600);
+}
+
+export async function sessionAccount(store, identity) {
+  if (!identity) return null;
+  // Cookies issued before versioning stay valid only until the first password reset.
+  const {accountId, version} = typeof identity === 'string' ? {accountId:identity,version:0} : identity;
+  if (!accountId) return null;
+  const account = await store.read(db => db.get('accounts', accountId));
+  return account && (account.sessionVersion ?? 0) === version ? account : null;
 }

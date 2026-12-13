@@ -4,14 +4,8 @@ import {Photo,PhotoInput,PhotoChoice,withPhoto} from './photos.jsx';
 import {asInput,asInstant,Stamp,useZone} from './time.jsx';
 import {api,Dates,Field,Notice,SearchBox,Title,money,useData} from './ui.jsx';
 
-export function Login({providers,onLogin}){
-  const [signup,setSignup]=useState(false),[error,setError]=useState(location.hash.includes('error=oauth')?'Вход прерван. Попробуйте ещё раз.':''),[busy,setBusy]=useState(false);
-  async function submit(e){
-    e.preventDefault();const body=Object.fromEntries(new FormData(e.target));setBusy(true);setError('');
-    try{const {user}=await api('auth/'+(signup?'register':'login'),'POST',body);onLogin(user);location.hash=user.role==='admin'?'/admin':'/cabinet';}catch(e){setError(e.message);}finally{setBusy(false);}
-  }
-  return <section className="login panel"><h1>{signup?'Регистрация водителя':'Вход в кабинет'}</h1><form onSubmit={submit}>{signup&&<label>Имя и фамилия<input required name="name" minLength="2" maxLength="100" autoComplete="name"/></label>}<label>Логин<input required name="login" autoComplete="username" pattern="[A-Za-z0-9._\-]{3,48}" title="От 3 до 48 латинских букв, цифр, точек, дефисов или подчёркиваний"/></label><label>Пароль<input required name="password" type="password" minLength="10" maxLength="128" autoComplete={signup?'new-password':'current-password'}/></label>{error&&<Notice error={error}/>}<button className="primary" disabled={busy}>{signup?'Создать аккаунт':'Войти'}</button></form><button className="link" onClick={()=>{setSignup(!signup);setError('');}}>{signup?'Уже есть аккаунт? Войти':'Зарегистрироваться как водитель'}</button><hr/>{['google','facebook'].map(p=><div key={p}>{providers[p]?<a className="secondary wide" href={'/api/auth/'+p}>Войти через {p==='google'?'Google':'Facebook'}</a>:<p className="muted">{p==='google'?'Google':'Facebook'} · вход пока не подключён</p>}</div>)}</section>;
-}
+import {Invitation} from './access.jsx';
+
 function formValue(row,key,field,zone){
   const v=row?.[key];if(!v)return v??'';
   if(field.type!=='datetime')return v;
@@ -148,7 +142,7 @@ function Records({name, knownRefs, version, bump}) {
         onCancel={() => setAction(null)}
         onSaved={() => { setAction(null); bump(); }}/>}
       <div className="filters compact">
-        <SearchBox value={q} onChange={setQ} hint="Найти запись"/>
+        <SearchBox value={q} onChange={setQ} hint={name==='drivers' ? 'Имя, логин или специализация' : 'Найти запись'}/>
         <label>Порядок
           <select value={dir} onChange={event => setDir(event.target.value)}>
             <option value="asc">От А до Я</option>
@@ -170,6 +164,7 @@ function Records({name, knownRefs, version, bump}) {
                 {name === 'drivers' && <div><dt>Возраст, лет</dt><dd>{row.age ?? '—'}</dd></div>}
               </dl>
               <Dates row={row}/>
+              {name === 'drivers' && <Invitation row={row} refresh={bump}/>}
               <div className="actions">
                 <button onClick={() => setAction({mode: 'edit', row})}>Изменить</button>
                 <button onClick={() => setAction({mode: 'delete', row})}>Удалить</button>
@@ -184,6 +179,12 @@ function Records({name, knownRefs, version, bump}) {
 
 export function Admin(){
   const [name,set]=useState('orders'),[version,setVersion]=useState(0);
+  useEffect(() => {
+    if (name !== 'drivers') return;
+    const refresh = () => setVersion(v => v + 1);
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [name]);
   return <><Title subtitle="Заказы и справочники транспортной компании">Диспетчерская</Title><div className="tabs">{Object.entries(models).map(([k,m])=><button key={k} aria-pressed={name===k} onClick={()=>set(k)}>{m.label}</button>)}</div><Records key={name} name={name} version={version} bump={()=>setVersion(v=>v+1)}/></>;
 }
 export function Cabinet({user}){

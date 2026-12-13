@@ -86,3 +86,19 @@ dl div:has(.identity) { align-items: center; }
   .mast nav { gap: 5px; flex-wrap: wrap; }
   .profile-link { font-size: .83rem; gap: 6px; }
 }
+
+.invite-status { color: #355342; font-weight: 600; margin: 12px 0 6px; }
+.invitation .actions { margin: 6px 0; }
+.invitation small { font-weight: 400; }
+.invite-dialog { width: min(94vw, 490px); }
+.invite-dialog input, .login input[name=inviteCode], .login input[name=recoveryCode] {
+  font: 600 clamp(.76rem, 3.4vw, 1rem) monospace;
+  text-transform: uppercase;
+}
+.invite-dialog input { background: #f0f7e6; }
+.invite-dialog [role=status] { margin: 12px 0 0; }
+.login-details { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 8px 0 14px; color: #43554d; }
+.login-details strong, .reset-success strong { color: #193d33; overflow-wrap: anywhere; user-select: all; }
+.recover-link { display: block; margin: 6px 0; }
+.reset-success { background: #edf4e0; padding: 14px; border-radius: 6px; }
+.login input[name=recoveryCode], .invite-dialog input { font-size: clamp(.72rem, 3.4vw, .95rem); }

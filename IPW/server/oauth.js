@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { check, createDriver } from './auth.js';
+import { check, sessionCookie } from './auth.js';
 export function oauthConfig(env){
   const version=env.FACEBOOK_GRAPH_VERSION||'v23.0';
   return {
@@ -17,7 +17,7 @@ export async function oauth({req,res,url,provider,callback,config,tokens,base,st
   if(!callback){
     const state=randomBytes(24).toString('hex');
     const params=new URLSearchParams({response_type:'code',client_id:p.id,redirect_uri:redirectUri,scope:p.scope,state});
-    return redirect(p.auth+'?'+params,tokens.create(cookie,state,600));
+    return redirect(p.auth+'?'+params,[tokens.create(cookie,state,600),tokens.clear('pending_oauth')]);
   }
   const state=tokens.read(req,cookie);
   if(!state || state!==url.searchParams.get('state') || !url.searchParams.get('code'))return redirect('/#/login?error=oauth',tokens.clear(cookie));
@@ -29,7 +29,13 @@ export async function oauth({req,res,url,provider,callback,config,tokens,base,st
     const data=await info.json(),subject=provider==='google'?data.sub:data.id;
     check(info.ok && typeof subject==='string' && subject.length,401,'Профиль недоступен');
     const id=provider+':'+subject;
-    const user=await store.write(async db=>(await db.get('accounts',id))||createDriver(db,id,String(data.name||'Водитель').slice(0,100)));
-    redirect('/#/cabinet',[tokens.clear(cookie),tokens.create('sid',user.id,8*3600)]);
+    const user=await store.read(db=>db.get('accounts',id));
+    if(!user){
+      // A verified provider identity alone does not grant access to the driver area.
+      return redirect('/#/login?invite='+provider,[
+        tokens.clear(cookie),tokens.create('pending_oauth',id,600)
+      ]);
+    }
+    redirect('/#/cabinet',[tokens.clear(cookie),tokens.clear('pending_oauth'),sessionCookie(tokens,user)]);
   }catch{redirect('/#/login?error=oauth',tokens.clear(cookie));}
 }

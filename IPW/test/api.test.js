@@ -64,21 +64,119 @@ test('Путевой журнал водителя поддерживает CRUD
   assert.equal((await request(path,{method:'DELETE',cookie:driver})).status,200);
   assert.equal((await request(path,{cookie:driver})).status,404);
 });
-test('Валидация, регистрация и выход',async()=>{
-  assert.equal(age('1990-12-12',new Date('2026-12-11')),35);
-  const signup={method:'POST',body:{login:'new.driver',name:'Новый водитель',password:'test-password',role:'admin'}};
-  const u=await request('auth/register',signup);assert.equal(u.data.user.role,'driver');assert.deepEqual((await request('schedule',{cookie:u.cookie})).data,[]);
-  assert.equal((await request('auth/register',signup)).status,409);
-  assert.equal((await request('data/services',{method:'POST',cookie:admin,body:{name:'А',rate:-2}})).status,422);
-  assert.equal((await request('auth/logout',{method:'POST',cookie:u.cookie})).cookie,'sid=');
+async function newDriver(name) {
+  const response = await request('data/drivers', {
+    method:'POST', cookie:admin, body:{name, qualification:'Междугородние рейсы'}
+  });
+  assert.equal(response.status,201);
+  return response.data.id;
+}
+async function invite(driverId) {
+  const response = await request('invitations/'+driverId, {method:'POST',cookie:admin});
+  assert.equal(response.status,201);
+  return response.data.code;
+}
+const signup = (login, inviteCode) => request('auth/register', {
+  method:'POST', body:{login, password:'test-password', inviteCode, role:'admin', name:'Другое имя',driverId:'d0'}
 });
-test('OAuth Google и Facebook с тестовыми ответами провайдеров',async()=>{
+
+test('Валидация, регистрация по приглашению и выход без дублирования водителя',async()=>{
+  assert.equal(age('1990-12-12',new Date('2026-12-11')),35);
+  const count = (await request('data/drivers')).data.length;
+  assert.equal((await signup('new.driver')).status,422);
+  assert.equal((await signup('new.driver','TRK-0000-0000-0000-0000-0000')).status,422);
+  const code = await invite('d1');
+  assert.equal((await signup('admin',code)).status,409);
+  const u = await signup('new.driver',code.toLowerCase());
+  assert.equal(u.status,200);
+  assert.equal(u.data.user.role,'driver');
+  assert.equal(u.data.user.driverId,'d1');
+  assert.equal(u.data.user.name,'Ирина Ковалёва');
+  assert.equal((await request('data/drivers')).data.length,count);
+  const orders = (await request('schedule',{cookie:u.cookie})).data;
+  assert.equal(orders.length,3);
+  assert.ok(orders.every(o => o.driverId === 'd1'));
+  assert.equal((await signup('again',code)).status,422);
+  assert.equal((await request('data/services',{method:'POST',cookie:admin,body:{name:'А',rate:-2}})).status,422);
+  assert.match((await request('auth/logout',{method:'POST',cookie:u.cookie})).cookie,/^sid=;/);
+  const login = await request('auth/login',{method:'POST',body:{login:'new.driver',password:'test-password'}});
+  assert.equal(login.data.user.driverId,'d1');
+});
+
+test('Приглашения доступны только администратору и не выдаются повторно для связанных аккаунтов',async()=>{
+  for (const method of ['POST','DELETE']) {
+    assert.equal((await request('invitations/d2',{method})).status,401);
+    assert.equal((await request('invitations/d2',{method,cookie:driver})).status,403);
+  }
+  assert.equal((await request('invitations/d0',{method:'POST',cookie:admin})).status,409);
+  assert.equal((await request('invitations/missing',{method:'POST',cookie:admin})).status,404);
+  const before = Date.now();
+  const code = await invite('d2');
+  const row = (await request('data/drivers/d2',{cookie:admin})).data;
+  const issued = Date.parse(row.inviteExpiresAt) - 86400000;
+  assert.ok(issued >= before && issued <= Date.now());
+  assert.equal(row.hasAccount,false);
+  for (const cookie of [undefined,driver]) {
+    const data = (await request('data/drivers/d2',{cookie})).data;
+    assert.equal(data.inviteExpiresAt,undefined);
+    assert.equal(data.hasAccount,undefined);
+  }
+  assert.ok(!JSON.stringify(row).includes(code));
+  assert.ok(!JSON.stringify(await db.read(d=>d.all('invitations'))).includes(code));
+});
+
+test('Перевыпущенные, отозванные и просроченные коды не работают',async()=>{
+  const id = await newDriver('Проверка срока');
+  const first = await invite(id);
+  const second = await invite(id);
+  assert.notEqual(first,second);
+  assert.equal((await signup('expired',first)).status,422);
+  const revocation = await request('invitations/'+id,{method:'DELETE',cookie:admin});
+  assert.equal(revocation.data.revoked,true);
+  assert.equal((await signup('expired',second)).status,422);
+  const third = await invite(id);
+  await db.write(async d => {
+    const entry = (await d.all('invitations')).find(i=>i.driverId===id);
+    await d.put('invitations',{...entry,expiresAt:new Date(Date.now()-1000).toISOString()});
+  });
+  assert.equal((await signup('expired',third)).status,422);
+  const fourth = await invite(id);
+  assert.equal((await request('data/drivers/'+id,{method:'DELETE',cookie:admin})).status,200);
+  assert.equal((await signup('expired',fourth)).status,422);
+});
+
+test('Две одновременные регистрации по одному коду создают только одну учётную запись',async()=>{
+  const id = await newDriver('Параллельная регистрация');
+  const code = await invite(id);
+  const responses = await Promise.all([signup('one.driver',code),signup('two.driver',code)]);
+  assert.deepEqual(responses.map(r=>r.status).sort(),[200,422]);
+  const accounts = await db.read(d=>d.all('accounts'));
+  assert.equal(accounts.filter(a=>a.driverId===id).length,1);
+});
+
+test('OAuth Google и Facebook требуют приглашение только при первом входе',async()=>{
   for(const provider of ['google','facebook']){
-    const start=await request('auth/'+provider),state=new URL(start.location).searchParams.get('state');
-    assert.ok(state); const cb='auth/'+provider+'/callback?code=test&state=';
-    assert.match((await request(cb+'bad',{cookie:start.cookie})).location,/error/);
-    const ok=await request(cb+state,{cookie:start.cookie});assert.equal(ok.location,'/#/cabinet');
-    assert.equal((await request('auth/me',{cookie:ok.cookie})).data.user.role,'driver');
+    async function callback() {
+      const start=await request('auth/'+provider),state=new URL(start.location).searchParams.get('state');
+      assert.ok(state); const cb='auth/'+provider+'/callback?code=test&state=';
+      assert.match((await request(cb+'bad',{cookie:start.cookie})).location,/error/);
+      return request(cb+state,{cookie:start.cookie});
+    }
+    const pending = await callback();
+    assert.equal(pending.location,'/#/login?invite='+provider);
+    assert.equal((await request('schedule',{cookie:pending.cookie})).status,401);
+    assert.equal((await request('auth/me',{cookie:pending.cookie})).data.user,null);
+    const driverId = await newDriver('Вход через '+provider);
+    const code = await invite(driverId);
+    const activate = (inviteCode,cookie) => request('auth/activate',{method:'POST',body:{provider,inviteCode},cookie});
+    assert.equal((await activate(code)).status,401);
+    assert.equal((await activate('',pending.cookie)).status,422);
+    const registered = await activate(code,pending.cookie);
+    assert.equal(registered.data.user.driverId,driverId);
+    assert.equal((await signup('retry.oauth',code)).status,422);
+    const next = await callback();
+    assert.equal(next.location,'/#/cabinet');
+    assert.equal((await request('auth/me',{cookie:next.cookie})).data.user.driverId,driverId);
   }
 });
 test('Адаптеры внешних API с контрольными ответами',async()=>{
@@ -136,7 +234,7 @@ test('Фото клиента доступно только диспетчеру
   assert.equal((await put({...client,photo:image},driver)).status,403);
   const {photoId} = (await put({...client,photo:image},admin)).data;
   assert.ok(photoId);
-  const other = await request('auth/register',{method:'POST',body:{name:'Без рейсов',login:'noorders',password:'test-password'}});
+  const other = await signup('noorders',await invite(await newDriver('Без рейсов')));
   assert.equal((await readPhoto(photoId)).status,401);
   assert.equal((await readPhoto(photoId,other.cookie)).status,403);
   assert.equal((await readPhoto(photoId,driver)).status,200);

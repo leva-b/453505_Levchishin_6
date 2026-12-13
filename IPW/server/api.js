@@ -1,8 +1,10 @@
 import { randomUUID,randomBytes } from 'node:crypto';
 import { age,models,normalize } from '../shared/domain.js';
-import { check,createDriver,hash,tokenTools,verify } from './auth.js';
+import { check,hash,sessionAccount,sessionCookie,tokenTools,verify } from './auth.js';
 import {attachPhoto,photoTables,preparePhoto,profile,servePhoto,setProfilePhoto,uploadLimit} from './photos.js';
+import {activateDriver,driverAccess,invitationKey,issueInvitation,revokeInvitation} from './invitations.js';
 import { oauth,oauthConfig } from './oauth.js';
+import {driverRecovery,recover} from './recovery.js';
 import { roadData } from './external.js';
 const publicSets=['services','vehicles','drivers'];
 const fail404=()=>check(false,404,'Запись не найдена');
@@ -66,6 +68,7 @@ async function remove(db,user,name,id){
     if(refs.length)check(!(await db.all(table)).some(r=>refs.some(([k])=>r[k]===id)),409,'Запись используется в разделе «'+model.label+'»');
   }
   if(name==='drivers')check(!(await db.all('accounts')).some(a=>a.driverId===id),409,'Водитель связан с учётной записью');
+  if(name==='drivers')await revokeInvitation(db,id);
   if(old.photoId)await db.remove('photos',old.photoId);
   await db.remove(name,id);return {deleted:true};
 }
@@ -93,8 +96,21 @@ export function createApi(store,env,fetcher=fetch){
           : origin === base;
         check(allowed, 403, 'Недопустимый источник запроса');
       }
-      const uid=tokens.read(req,'sid');
-      const user=uid?await store.read(db=>db.get('accounts',uid)):null;
+      const user=await sessionAccount(store,tokens.read(req,'sid'));
+      if(section==='recoveries' && name && path.length===2){
+        check(user,401,'Требуется вход');
+        check(user.role==='admin',403,'Недостаточно прав');
+        check(method==='POST'||method==='DELETE',405,'Метод недоступен');
+        const result=await store.write(db=>driverRecovery(db,name,method==='DELETE'));
+        return json(res,result,method==='POST'?201:200);
+      }
+      if(section==='invitations' && name && path.length===2){
+        check(user,401,'Требуется вход');
+        check(user.role==='admin',403,'Недостаточно прав');
+        if(method==='POST')return json(res,await store.write(db=>issueInvitation(db,name)),201);
+        if(method==='DELETE')return json(res,await store.write(db=>revokeInvitation(db,name)));
+        check(false,405,'Метод недоступен');
+      }
       if(section==='photos' && method==='GET' && name && !id)return await servePhoto(store,user,name,res);
       if(section==='auth' && name==='photo' && method==='PUT' && !id){
         check(user,401,'Требуется вход');
@@ -104,27 +120,45 @@ export function createApi(store,env,fetcher=fetch){
       if(section==='auth'){
         if(method==='GET' && name==='me')return json(res,{user:await profile(store,user),providers:Object.fromEntries(Object.entries(config).map(([k,p])=>[k,!!(p.id&&p.secret)]))});
         if(method==='GET' && Object.hasOwn(config,name) && (!id||id==='callback'))return await oauth({req,res,url,provider:name,callback:!!id,config,tokens,base,store,fetcher});
-        if(method==='POST' && name==='logout'){res.setHeader('Set-Cookie',tokens.clear('sid'));return json(res,{user:null});}
-        if(method==='POST' && ['login','register'].includes(name)){
-          const body=await input(req), login=String(body.login??'').trim().toLowerCase();
-          check(/^[a-z0-9._-]{3,48}$/.test(login),422,'Логин — от 3 до 48 латинских букв, цифр или знаков . _ -');
-          check(typeof body.password==='string' && body.password.length>=10 && body.password.length<=128,422,'Пароль — от 10 до 128 символов');
-          const attemptKey=req.socket.remoteAddress+':'+login,now=Date.now();
+        if(method==='POST' && name==='logout'){
+          res.setHeader('Set-Cookie',[tokens.clear('sid'),tokens.clear('pending_oauth')]);
+          return json(res,{user:null});
+        }
+        if(method==='POST' && !id && ['login','register','activate','recover'].includes(name)){
+          const body=await input(req);
+          const login=String(body.login??'').trim().toLowerCase();
+          if(name!=='activate'){
+            if(name!=='recover')check(/^[a-z0-9._-]{3,48}$/.test(login),422,'Логин — от 3 до 48 латинских букв, цифр или знаков . _ -');
+            check(typeof body.password==='string' && body.password.length>=10 && body.password.length<=128,422,'Пароль — от 10 до 128 символов');
+          }
+          const attemptKey=req.socket.remoteAddress+':'+(name==='login'?'login:'+login:name==='recover'?'recovery':'invitation');
+          const now=Date.now();
           for(const [k,v] of attempts)if(v.until<=now)attempts.delete(k);
           const limit=attempts.get(attemptKey)||{count:0,until:now+600000};
           check(limit.count<10,429,'Слишком много попыток. Попробуйте позже');
           limit.count++;attempts.set(attemptKey,limit);
-          const aid='local:'+login;let a;
-          if(name==='login'){
-            a=await store.read(db=>db.get('accounts',aid));
-            check(a?.password && await verify(body.password,a.password),401,'Неверный логин или пароль');
-          }else{
-            const fullname=typeof body.name==='string'?body.name.trim():'';
-            check(fullname.length>=2&&fullname.length<=100,422,'Введите имя водителя');
-            const password=await hash(body.password);
-            a=await store.write(async db=>{check(!await db.get('accounts',aid),409,'Логин занят');return createDriver(db,aid,fullname,password);});
+          if(name==='recover'){
+            const result=await recover(store,body);
+            attempts.delete(attemptKey);
+            attempts.delete(req.socket.remoteAddress+':login:'+result.login);
+            return json(res,result);
           }
-          attempts.delete(attemptKey);res.setHeader('Set-Cookie',tokens.create('sid',aid,8*3600));return json(res,{user:await profile(store,a)});
+          let account;
+          if(name==='login'){
+            account=await store.read(db=>db.get('accounts','local:'+login));
+            check(account?.password && await verify(body.password,account.password),401,'Неверный логин или пароль');
+          }else{
+            const social=name==='activate';
+            const aid=social?tokens.read(req,'pending_oauth'):'local:'+login;
+            if(social)check(['google','facebook'].includes(body.provider) && aid?.startsWith(body.provider+':'),
+              401,'Подтвердите вход через выбранный сервис ещё раз');
+            const key=invitationKey(body.inviteCode);
+            const password=social?null:await hash(body.password);
+            account=await store.write(db=>activateDriver(db,key,aid,password));
+          }
+          attempts.delete(attemptKey);
+          res.setHeader('Set-Cookie',[sessionCookie(tokens,account),tokens.clear('pending_oauth')]);
+          return json(res,{user:await profile(store,account)});
         }
       }
       if(section==='external' && method==='GET')return json(res,await external(name));
@@ -134,12 +168,17 @@ export function createApi(store,env,fetcher=fetch){
         check(user,401,'Требуется вход');check(user.role==='admin'||name==='notes',403,'Недостаточно прав');
       }
       if(method==='GET'){
-        let rows=await store.read(db=>db.all(name));
+        let rows=await store.read(async db=>{
+          const records=await db.all(name);
+          return name==='drivers' && user?.role==='admin'?driverAccess(db,records):records;
+        });
         if(name==='notes' && user.role!=='admin')rows=rows.filter(row=>row.driverId===user.driverId);
         if(name==='drivers')rows=rows.map(({birthday,...row})=>({...row,age:age(birthday),...(user?.role==='admin'?{birthday}:{})}));
         if(id)return json(res,rows.find(r=>r.id===id)||fail404());
         const q=(url.searchParams.get('q')||'').trim().toLocaleLowerCase('ru');
-        if(q)rows=rows.filter(row=>Object.keys(models[name].fields).some(key=>String(row[key]??'').toLocaleLowerCase('ru').includes(q)));
+        const searchFields=Object.keys(models[name].fields);
+        if(name==='drivers' && user?.role==='admin')searchFields.push('login');
+        if(q)rows=rows.filter(row=>searchFields.some(key=>String(row[key]??'').toLocaleLowerCase('ru').includes(q)));
         for(const [param,op] of [['category',(r,v)=>r.category===v],['min',(r,v)=>r.rate>=Number(v)],['max',(r,v)=>r.rate<=Number(v)]]){
           const value=url.searchParams.get(param);if(value)rows=rows.filter(r=>op(r,value));
         }
